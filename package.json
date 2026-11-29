@@ -1,6 +1,6 @@
 {
   "name": "@trops/dash-check",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Compose deterministic checks from small, described building blocks: Jest-style files, JSON recipes and helpers. Runs in Dash, in CI and on a laptop.",
   "license": "MIT",
   "author": "trops",
@@ -10,7 +10,14 @@
   },
   "homepage": "https://github.com/trops/dash-check#readme",
   "bugs": "https://github.com/trops/dash-check/issues",
-  "keywords": ["dash", "checks", "ci", "testing", "bots", "deterministic"],
+  "keywords": [
+    "dash",
+    "checks",
+    "ci",
+    "testing",
+    "bots",
+    "deterministic"
+  ],
   "engines": {
     "node": ">=18"
   },
