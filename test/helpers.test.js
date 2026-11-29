@@ -493,6 +493,28 @@ test("node.newTestsAreRun: a new test file is named or matched by a runner", asy
   await ok(newTestsAreRun, at(repo), p);
 });
 
+test("node.newTestsAreRun: brace globs in runner files are matched, not split (DASH-164)", async () => {
+  const { newTestsAreRun } = helpers.node;
+  const repo = nodeRepo({
+    "scripts/ci.sh": "npx prettier --check \"{src,test}/**/*.{js,jsx}\"\nnode --test 'lib/**/*.{test,spec}.{js,mjs}',tools/*.test.js\n",
+  });
+  repo.commit({ "package.json": { ...PKG("1.0.0"), scripts: { test: "jest \"src/**/*.{test,spec}.js\"", lint: "eslint src/**/*.{js,jsx}" } } });
+  const p = { runnerFiles: "package.json, scripts/ci.sh" };
+  await ok(newTestsAreRun, at(repo), p);
+  repo.commit({ "src/a/b.test.js": "a\n", "src/c.spec.js": "c\n", "lib/x.spec.mjs": "x\n", "tools/t.test.js": "t\n" });
+  const r = await ok(newTestsAreRun, at(repo), p);
+  assert.deepEqual(r.notes, ["4 new test files, each run"]);
+  repo.commit({ "e2e/new.test.js": "n\n", "src/d.test.ts": "d\n" });
+  await bad(newTestsAreRun, at(repo), p, /^New test files no runner runs: .*: e2e\/new\.test\.js, src\/d\.test\.ts$/);
+});
+
+test("node globsIn keeps {a,b} whole and skips words whose braces don't pair", () => {
+  const { globsIn } = require("../helpers/node");
+  assert.deepEqual(globsIn('{"test":"jest \\"src/**/*.{test,spec}.js\\" lib/*.js,bin/*.js"}'), ["src/**/*.{test,spec}.js", "lib/*.js", "bin/*.js"]);
+  assert.deepEqual(globsIn("x {a,* b} {src,test}/**/*.{js,jsx}"), ["{src,test}/**/*.{js,jsx}"]);
+  assert.deepEqual(globsIn("src/**/*.{js"), []);
+});
+
 test("a list param keeps the commas in a glob's {a,b}", async () => {
   const seen = [];
   const h = defineHelper({ id: "test.list", label: "List", params: { globs: { type: "list" } }, run: (_c, p) => seen.push(p.globs) });

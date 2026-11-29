@@ -254,9 +254,42 @@ const testScriptIsReal = defineHelper({
   },
 });
 
-/** Glob-like words in a runner's text ("test/*.test.js", "src/**"): what it finds by itself. */
+/** "a,{b,c}" → ["a", "{b,c}"]: splits on commas outside a glob's {a,b}. */
+function topLevelCommas(word) {
+  const out = [];
+  let depth = 0;
+  let cur = "";
+  for (const c of word) {
+    if (c === "{") depth++;
+    else if (c === "}" && depth > 0) depth--;
+    if (c === "," && depth === 0) {
+      out.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
+/** Are a word's { and } paired, in order? */
+function bracesBalanced(word) {
+  let depth = 0;
+  for (const c of word) {
+    if (c === "{") depth++;
+    else if (c === "}" && --depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/**
+ * Glob-like words in a runner's text ("test/*.test.js", "src/**", "src/**\/*.{test,spec}.js"):
+ * what it finds by itself. A backslash (as in package.json's \\") ends a word. Commas inside
+ * a glob's {a,b} stay in the glob; a word whose braces don't pair (a fragment of code, not
+ * a glob) is left out.
+ */
 function globsIn(text) {
-  return [...new Set(String(text).split(/[\s"'`,=()[\]]+/).map((w) => w.replace(/^\.\//, "")).filter((w) => /[*?]/.test(w) && /[\w]/.test(w)))];
+  const words = String(text).split(/[\s"'`\\=()[\]]+/).flatMap(topLevelCommas);
+  return [...new Set(words.map((w) => w.replace(/^\.\//, "")).filter((w) => /[*?]/.test(w) && /[\w]/.test(w) && bracesBalanced(w)))];
 }
 
 const newTestsAreRun = defineHelper({
@@ -293,4 +326,4 @@ const newTestsAreRun = defineHelper({
   },
 });
 
-module.exports = { testsPass, lintPasses, noNewDependencies, lockfileExplained, testScriptIsReal, newTestsAreRun, testCount, lockfileProblem, noOpScript };
+module.exports = { testsPass, lintPasses, noNewDependencies, lockfileExplained, testScriptIsReal, newTestsAreRun, testCount, lockfileProblem, noOpScript, globsIn };
