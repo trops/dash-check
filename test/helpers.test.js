@@ -158,6 +158,17 @@ test("plan.evidenceForAcceptance: a search, and what was read and why for every 
   assert.equal(g.failures.length, 1);
   await bad(ev, createContext(plan({ searchedDone: "x", missing: [m("A", "")] })), {}, /missing for: A; B\./);
   await bad(ev, createContext(plan({ searchedDone: "x", missing: [m("A"), m("B", "src/b.js", "didn't read it yet")] })), {}, /^notYetDone says some code was not read: read it before planning$/);
+  // DASH-215: the ticket's own words ("unreadable text") and near-words ("not ready") aren't admissions
+  {
+    const words = ["Fix unreadable text", "B"];
+    const p2 = { status: "ok", acceptance: words, notYetDone: { searchedDone: "x", missing: [
+      { acceptance: words[0], read: "src/tag.js: Tag", why: "headings are unreadable; the theme is not ready" },
+      { acceptance: words[1], read: "src/b.js", why: "nothing does it" },
+    ] } };
+    await ok(ev, createContext(answer(p2)));
+    p2.notYetDone.missing[1].read = "src/b.js (unread)";
+    await bad(ev, createContext(answer(p2)), {}, /^notYetDone says some code was not read/);
+  }
   const both = await bad(ev, createContext(plan({ missing: [m("A")] })), {}, /searchedDone is empty/, /missing for: B\./);
   assert.equal(both.failures.length, 2, "every problem is listed");
 

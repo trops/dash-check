@@ -64,7 +64,13 @@ function judges(ctx, when) {
   return false;
 }
 
-const NOT_READ = /not read|didn.t read|wasn.t read|unread/i;
+// Whole words only ("unreadable" and "not ready" aren't admissions), and only in
+// what the plan says it read and why: the acceptance text is the ticket's words.
+const NOT_READ = /\b(?:not read|didn.t read|wasn.t read|unread)\b/i;
+const admitsNotRead = (nd) =>
+  [nd.searchedDone, ...(Array.isArray(nd.missing) ? nd.missing : []).flatMap((m) => (m ? [m.read, m.why] : []))].some((t) =>
+    NOT_READ.test(String(t || ""))
+  );
 
 const evidenceForAcceptance = defineHelper({
   id: "plan.evidenceForAcceptance",
@@ -103,7 +109,7 @@ const evidenceForAcceptance = defineHelper({
         `No evidence it is still missing for: ${lacking.join("; ")}. For each, name the file and function you read (read) and why it does not already do it (why).`
       );
     }
-    if (NOT_READ.test(JSON.stringify(nd))) fail(`${key} says some code was not read: read it before planning`);
+    if (admitsNotRead(nd)) fail(`${key} says some code was not read: read it before planning`);
     note(`${requireSearch ? "Searched for done work, and evidence" : "Evidence"} for ${items.length} ${acceptanceKey} item${items.length === 1 ? "" : "s"}`);
   },
 });
