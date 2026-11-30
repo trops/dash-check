@@ -74,4 +74,31 @@ const ciPassed = defineHelper({
   },
 });
 
-module.exports = { prOpen, ciPassed };
+const upToDate = defineHelper({
+  id: "github.upToDate",
+  group: "GitHub",
+  label: "The PR has the latest base",
+  description: "Its branch has every commit of the base branch (put it before merging)",
+  sentence: "the PR in handoff.{prKey} has every commit of its base branch",
+  params: { prKey: { type: "text", label: "PR key", default: "prUrl" } },
+  reads: ["handoff", "github"],
+  async run(ctx, { prKey }) {
+    const url = prUrlOf(ctx, prKey);
+    if (!url) return;
+    const pr = await ctx.github.pr(url);
+    const base = pr.base && pr.base.ref;
+    if (!base || !pr.head || !pr.head.sha) {
+      fail(`Couldn't read PR #${pr.number}'s base branch or last commit`);
+      return;
+    }
+    const c = await ctx.github.compare(base, pr.head.sha, { repo: pr.slug });
+    const n = c.behindBy;
+    expect(n, `PR #${pr.number}'s commits behind ${base}`).toBe(
+      0,
+      `PR #${pr.number} is ${n} commit${n === 1 ? "" : "s"} behind ${base}: update the branch (GitHub's "Update branch") and let CI run again`,
+    );
+    if (!n) note(`PR #${pr.number} has the latest ${base}`);
+  },
+});
+
+module.exports = { prOpen, ciPassed, upToDate };

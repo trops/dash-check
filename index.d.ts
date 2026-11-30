@@ -105,6 +105,7 @@ export interface GitHub {
   pr(urlOrNumber: string | number, opts?: { repo?: string }): Promise<any & { slug: string }>;
   checksFor(sha: string, opts?: { repo?: string }): Promise<{ runs: CheckRun[]; source: "check-runs" | "actions" }>;
   waitForChecks(sha: string, opts?: { timeoutSec?: number; noChecksAfterSec?: number; pollSec?: number; repo?: string }): Promise<WaitResult>;
+  compare(base: string, head: string, opts?: { repo?: string }): Promise<{ status: string; aheadBy: number; behindBy: number }>;
 }
 
 export interface Workspace {
