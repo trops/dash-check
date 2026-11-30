@@ -34,7 +34,7 @@ test("the starter helpers are all there, described, and only use Layer 0", () =>
     "files.contain", "files.exist", "files.maxGrowth", "files.noneMatch",
     "git.changedOnly", "git.changesMatchPlan", "git.clean", "git.commitsScoped", "git.committedSince",
     "git.noChangesTo", "git.noNewMatches", "git.onBranch", "git.sourceHasTests", "git.validateLeavesTreeClean",
-    "github.ciPassed", "github.prOpen",
+    "github.ciPassed", "github.prOpen", "github.upToDate",
     "handoff.eachHas", "handoff.has", "handoff.status",
     "node.lintPasses", "node.lockfileExplained", "node.newTestsAreRun", "node.noNewDependencies", "node.testScriptIsReal", "node.testsPass",
     "plan.acceptanceEachHasTest", "plan.evidenceForAcceptance", "plan.hasSections", "plan.noOpenDecisions",
@@ -292,6 +292,27 @@ test("github helpers, with a fake GitHub", async () => {
   await bad(ciPassed, ctx(3), {}, /^CI failed: test \(failure\)$/);
   await bad(ciPassed, ctx(4), {}, /has no CI after 3 minutes: enable Actions on the repo, or set "If it has no CI" to pass/);
   await ok(ciPassed, ctx(4), { ifNoChecks: "pass" });
+});
+
+test("github.upToDate (DASH-212): a PR behind its base fails with how far", async () => {
+  const { upToDate } = helpers.github;
+  const pr = (n, sha) => ({ number: n, state: "open", base: { ref: "master" }, head: { sha } });
+  const f = fakeFetch({
+    "repos/o/r/pulls/1": pr(1, "s1"),
+    "repos/o/r/pulls/2": pr(2, "s2"),
+    "repos/o/r/pulls/3": pr(3, "s3"),
+    "repos/o/r/pulls/4": { number: 4, state: "open", head: { sha: "s4" } },
+    "repos/o/r/compare/master...s1": { ahead_by: 2, behind_by: 0 },
+    "repos/o/r/compare/master...s2": { ahead_by: 2, behind_by: 3 },
+    "repos/o/r/compare/master...s3": { ahead_by: 1, behind_by: 1 },
+  });
+  const ctx = (n) => createContext(answer({ prUrl: `https://github.com/o/r/pull/${n}` }), { env: { GH_TOKEN: "x" }, fetch: f });
+  const r = await ok(upToDate, ctx(1));
+  assert.deepEqual(r.notes, ["PR #1 has the latest master"]);
+  await bad(upToDate, ctx(2), {}, /PR #2 is 3 commits behind master: update the branch/);
+  await bad(upToDate, ctx(3), {}, /PR #3 is 1 commit behind master/);
+  await bad(upToDate, ctx(4), {}, /Couldn't read PR #4's base branch or last commit/);
+  await bad(upToDate, createContext(answer({})), {}, /The handoff has no prUrl: put the PR's link in it/);
 });
 
 test("tracker helpers, with a fake tool", async () => {

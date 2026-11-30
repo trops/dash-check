@@ -119,7 +119,7 @@ export const node: {
   testScriptIsReal: Helper<TestScriptIsRealParams>;
   newTestsAreRun: Helper<NewTestsAreRunParams>;
 };
-export const github: { prOpen: H; ciPassed: H };
+export const github: { prOpen: H; ciPassed: H; upToDate: H };
 export const tracker: { ticketExists: H; ticketHasLabel: H };
 /** Every starter helper. */
 export const all: H[];
