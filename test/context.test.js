@@ -265,3 +265,24 @@ test("ctx.tool talks to Dash over DASH_TOOL_SOCKET", async () => {
     server.close();
   }
 });
+
+test("ctx.job reads the job's ledger by bot and by field (DASH-229)", () => {
+  const job = {
+    jobId: "j1",
+    entries: [
+      { botId: "b1", botName: "Triage", status: "done", endedAt: "2026-12-02T10:00:00Z", handoff: { plan: { fix: "old" }, repo: "dash-core" } },
+      { botId: "b2", botName: "My Planner", status: "done", endedAt: "2026-12-02T11:00:00Z", handoff: { plan: { fix: "new" } } },
+      { botId: "b3", botName: "Coder", status: "running", endedAt: null, handoff: null },
+    ],
+  };
+  const ctx = createContext({ job });
+  assert.deepEqual(ctx.job.latest("plan"), { fix: "new" }, "the newest plan, whichever bot wrote it");
+  assert.equal(ctx.job.latest("repo"), "dash-core");
+  assert.equal(ctx.job.latest("nothing"), undefined);
+  assert.equal(ctx.job.from("triage").botId, "b1");
+  assert.equal(ctx.job.from("b2").botName, "My Planner");
+  assert.equal(ctx.job.from("Reporter"), null);
+  assert.equal(ctx.job.jobId, "j1");
+  assert.equal(createContext({}).job.latest("plan"), undefined, "no job, no values");
+  assert.deepEqual(Object.keys(ctx.job).sort(), ["entries", "jobId"], "the helpers aren't data");
+});
