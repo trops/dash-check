@@ -11,6 +11,9 @@
  *                                       every helper and matcher (the composer's palette)
  *   dash-check --explain <file>         a check as sentences
  *   dash-check new <name> [--recipe]    a new check and its sample input
+ *   dash-check repo [--baseline] [--slice a.js,b.js] [--names fn] [--cache dir] [--json]
+ *                                       what this repo has, what the factory may do in it,
+ *                                       its health, and the map around some files
  *
  * A check gets Dash's contract: cwd is the repo, the input as JSON in
  * $DASH_INPUT and on stdin, DASH_ITEM_*, DASH_WORKSPACE, DASH_BRANCH and
@@ -50,6 +53,10 @@ const USAGE = `Usage:
                                       every helper and matcher, with metadata
   dash-check --explain <file>         a check as sentences
   dash-check new <name> [--recipe]    scaffold a check and its sample input
+  dash-check repo [--baseline] [--slice a.js,b.js] [--names fn] [--cache dir]
+                                      what the repo has (tests, lint, UI checks), what
+                                      the factory may do in it, its health, and the
+                                      map around some files
 Options: --cwd <dir>, --timeout <sec>, --json (results as JSON), --no-color`;
 
 function parseArgs(argv) {
@@ -74,6 +81,10 @@ function parseArgs(argv) {
       else if (v === "--json") a.json = true;
       else if (v === "--explain") a.explain = val();
       else if (v === "--recipe") a.recipe = true;
+      else if (v === "--baseline") a.baseline = true;
+      else if (v === "--slice") a.slice = val();
+      else if (v === "--names") a.sliceNames = val();
+      else if (v === "--cache") a.cache = path.resolve(val());
       else if (v === "--no-color") a.color = false;
       else if (v === "--help" || v === "-h") a.help = true;
       else if (v.startsWith("-")) return { error: `Unknown option ${v}` };
@@ -81,6 +92,10 @@ function parseArgs(argv) {
     } catch (e) {
       return { error: e.message };
     }
+  }
+  if (a.names[0] === "repo" && !a.ci) {
+    a.repoCmd = true;
+    a.names = [];
   }
   if (a.names[0] === "new" && !a.ci) {
     a.create = a.names[1] || "";
@@ -544,6 +559,42 @@ function watch(a, out, signal) {
  * @param {string[]} argv
  * @param {{ log?: Function, err?: Function, signal?: AbortSignal }} [io]
  */
+/**
+ * dash-check repo: what this repo has (tests, lint, UI checks), what the
+ * factory may do in it, its health, and with --slice the part of its map
+ * around some files.
+ */
+async function repoCmd(a, out) {
+  const repo = require("../repo");
+  const ctx = core.createContext({}, { cwd: a.cwd });
+  let r;
+  try {
+    r = await repo.repoCheck(ctx, { cacheDir: a.cache || null, baseline: !!a.baseline });
+  } catch (e) {
+    out.err(`Repo check failed: ${e.message}${e.fix ? ` (${e.fix})` : ""}`);
+    return 2;
+  }
+  const slice = a.slice || a.sliceNames ? repo.sliceFor(r.map, { files: String(a.slice || "").split(",").filter(Boolean), names: String(a.sliceNames || "").split(",").filter(Boolean) }) : null;
+  if (a.json) {
+    out.log(JSON.stringify({ fingerprint: r.fingerprint, cached: r.cached, changes: r.changes, profile: r.profile, health: r.map.health, baseline: r.baseline, ...(slice ? { slice } : {}) }, null, 2));
+    return r.changes && r.changes.dropped.length ? 1 : 0;
+  }
+  const p = r.profile;
+  out.log(`Level ${p.capability.level}: ${p.capability.says}.`);
+  for (const w of p.capability.why) out.log(`  - ${w}`);
+  out.log(`Tests: ${p.tests.count} files${p.runners.length ? `, run with ${p.runners.map((x) => x.label).join(" and ")}` : ""}.`);
+  for (const x of p.runners) out.log(`  one file (${x.label}): ${x.runOne}`);
+  out.log(`Lint: ${p.lint.eslint ? `ESLint${p.lint.config ? ` (${p.lint.config})` : ""}` : "none"}${p.lint.prettier ? ", Prettier" : ""}.`);
+  out.log(`UI: ${p.ui.react ? "React" : "no React"}${p.ui.storybook ? `, Storybook (${p.ui.stories} stories)` : ""}${p.ui.screenshots ? ", screenshot checks" : ""}.`);
+  const h = r.map.health;
+  out.log(`Health: ${h.oversized.count} of ${h.sourceFiles} source files over ${h.maxLines} lines${h.suppressed ? `; ${h.suppressed.problems} lint problems switched off in ${h.suppressed.files} files` : ""}; ${h.overlapping.count} groups of 3+ modules doing the same kind of thing.`);
+  if (r.baseline) out.log(r.baseline.ran ? `Baseline: ${r.baseline.command} ${r.baseline.passed ? "passes" : "FAILS"}${r.baseline.flaky ? " (flaky)" : ""}.` : `Baseline: not run (${r.baseline.why}).`);
+  for (const d of (r.changes && r.changes.dropped) || []) out.log(`Since the last check: ${d}.`);
+  for (const u of (r.changes && r.changes.rose) || []) out.log(`Since the last check: ${u}.`);
+  if (slice) out.log(`\n${repo.renderSlice(slice)}`);
+  return r.changes && r.changes.dropped.length ? 1 : 0;
+}
+
 async function main(argv, io = {}) {
   const out = { log: io.log || ((s) => process.stdout.write(`${s}\n`)), err: io.err || ((s) => process.stderr.write(`${s}\n`)) };
   const a = parseArgs(argv);
@@ -557,6 +608,7 @@ async function main(argv, io = {}) {
   }
   if (a.create !== undefined) return createCmd(a, out);
   if (a.listHelpers) return listHelpersCmd(a, out);
+  if (a.repoCmd) return repoCmd(a, out);
   if (a.explain) return explainCmd(a, out);
   if (a.list) return listCmd(a, out);
   if (a.watch) return watch(a, out, io.signal);

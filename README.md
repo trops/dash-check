@@ -408,6 +408,7 @@ Every helper in `@trops/dash-check/helpers`, from `dash-check --list-helpers --j
 | `dash-check --list-helpers [--json] [--input f]` | Every helper and matcher with its metadata (the composer's palette). With `--input`, it also lists the value paths in that sample |
 | `dash-check --explain <file>` | Prints a recipe as sentences, or a code file's check names |
 | `dash-check new <name> [--recipe]` | Scaffolds a check and its sample input |
+| `dash-check repo [--baseline] [--slice a.js,b.js] [--names fn] [--cache dir] [--json]` | The [Repo Check](#the-repo-check): what the repo has, what the factory may do in it, its health, and the map around some files. Exit 1 when a capability dropped since the last check (with `--cache`) |
 
 Options: `--cwd <dir>`, `--timeout <sec>` (2 minutes by default), and `--no-color`.
 
@@ -428,6 +429,31 @@ A `.check.js` file also runs by itself, `node .dash/checks/validate.check.js`, t
 ```yaml
 - run: npx dash-check --ci
 ```
+
+## The Repo Check
+
+`require("@trops/dash-check/repo")` reads a repo from its files, with no AI and no network. Dash's factory runs it before every job; it also runs with `dash-check repo`.
+
+| Part | What it gives |
+|---|---|
+| **Profile** (`profileRepo`) | Language and package manager. Test runners (Jest, Vitest, Mocha, `node --test`) and **how to run one test file** (`runOneFor`). Where tests live. Lint, format, typecheck, build and CI scripts, and whether the `test` script really runs tests. UI tooling (React, Storybook, screenshot runners). CLAUDE.md, AGENTS.md and CI workflows |
+| **Capability** | A level the factory acts on. 0: no tests. 1: tests, no ESLint. 2: tests and ESLint. 3: those plus Storybook with a screenshot runner. Each comes with the plain reasons |
+| **Map** (`mapRepo`) | For JS/TS: what each file defines (its exports) and imports, who imports it, **sibling modules** that do the same kind of thing (same folder, same name ending: every `*View.js`), and which of them the repo has changed most lately (git activity in the 180 days before HEAD) |
+| **Slice** (`sliceFor`, `renderSlice`) | The part of the map a ticket needs, from the files and names it cites: each file's exports, imports, importers, tests and siblings, plus where each name is defined. `renderSlice` gives it as plain text for a bot |
+| **Health** | Source files over the line limit (800 by default), lint problems switched off in `eslint-suppressions.json`, and groups of three or more sibling modules |
+| **Baseline** (`baseline: true`) | Runs the repo's tests once (`npm test`, or `npm run ci` when `test` only pretends) and records whether they pass. `twice: true` also finds flaky runs |
+| **Fingerprint and cache** (`cacheDir`) | Everything above depends only on HEAD, the config and lock files and the list of source and test files. With `cacheDir` (a folder outside the repo), an unchanged fingerprint reuses the last result, so the tests aren't rerun. Each new result is compared with the last: a capability that **dropped** (tests deleted, test script emptied, base suite now failing) is listed in `changes.dropped`, one that rose in `changes.rose` |
+
+```js
+const { createContext } = require("@trops/dash-check");
+const { repoCheck, sliceFor, renderSlice } = require("@trops/dash-check/repo");
+
+const r = await repoCheck(createContext({}, { cwd: "/path/to/repo" }), { cacheDir: "/path/outside/the/repo", baseline: true });
+r.profile.capability; // { level, says, why, tests, lint, visual }
+console.log(renderSlice(sliceFor(r.map, { files: ["src/Jobs/JobsPanel.js"], names: ["liveChecks"] })));
+```
+
+Nothing is written to the repo. Languages other than JS/TS are detected but not mapped yet: their map is empty rather than wrong.
 
 ## Use in Dash
 
