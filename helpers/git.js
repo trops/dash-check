@@ -125,14 +125,36 @@ const LOCKFILES = {
   default: ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml"],
   description: "Allowed outside the plan only when node.lockfileExplained passes for them",
 };
+const PAIRED_TESTS = {
+  type: "boolean",
+  label: "A planned file's tests count",
+  default: false,
+  description: "A test named for a planned file (<dir>/<name>.test.*, .spec.*, __tests__/<name>.*) may change too",
+};
+const NEW_BESIDE = {
+  type: "boolean",
+  label: "New files beside planned ones",
+  default: false,
+  description: "A new file in a folder that has a planned file may be added (e.g. code split out to keep a file under its size limit)",
+};
 const norm = (p) => String(p).trim().replace(/\\/g, "/").replace(/^\.\//, "");
+
+/** The path a "path: what it asserts" text starts with, or "" when it doesn't start with one. */
+function pathInText(text) {
+  const m = /^\s*`?([\w@./-]+\.[A-Za-z0-9]+)`?(?=$|[\s:(,])/.exec(String(text || ""));
+  return m ? m[1] : "";
+}
 
 /** The files the handoff's plan names (deduplicated, as written). */
 function planFiles(ctx, keys) {
   const out = new Set();
   const add = (v) => {
     if (typeof v === "string" && v.trim()) out.add(norm(v));
-    else if (v && typeof v === "object" && !Array.isArray(v)) add(v.file !== undefined ? v.file : v.path);
+    else if (v && typeof v === "object" && !Array.isArray(v)) {
+      if (v.file !== undefined || v.path !== undefined) add(v.file !== undefined ? v.file : v.path);
+      // A Planner's tests entry: { acceptance, test: "src/a.test.js: what it asserts" }.
+      else if (typeof v.test === "string") add(pathInText(v.test));
+    }
   };
   for (const k of keys) {
     const v = ctx.get(`handoff.${k}`);
@@ -152,7 +174,26 @@ const isLockfile = (lockfiles, f) => lockfiles.some((l) => l === f || l === f.sp
  * The changed files outside the plan, with lockfiles judged by
  * node.lockfileExplained's rule: { extra, lockProblems: [{ file, reason, at }], lockOk: [file] }.
  */
-async function outsidePlan(ctx, ref, files, { plan, alsoAllow, lockfiles, changed }) {
+/** A planned file this test is named for: <dir>/<name>.test.*, .spec.*, or <dir>/__tests__/<name>.*. */
+function testOfPlanned(plan, f) {
+  const m = /^(.*\/)?__tests__\/([^/]+?)(?:\.(?:test|spec))?\.[^./]+$/.exec(f) || /^(.*\/)?([^/]+?)\.(?:test|spec)\.[^/]+$/.exec(f);
+  if (!m) return false;
+  const dir = m[1] || "";
+  const name = m[2];
+  return plan.some((p) => {
+    const slash = p.lastIndexOf("/");
+    return p.slice(0, slash + 1) === dir && p.slice(slash + 1).replace(/\.[^.]+$/, "") === name;
+  });
+}
+
+/** Is f a new file (not at ref) in a folder the plan has a file in? */
+async function newBesidePlanned(ctx, ref, plan, f) {
+  const dir = f.slice(0, f.lastIndexOf("/") + 1);
+  if (!plan.some((p) => p.slice(0, p.lastIndexOf("/") + 1) === dir)) return false;
+  return (await ctx.git.fileAt(ref, f)) === null;
+}
+
+async function outsidePlan(ctx, ref, files, { plan, alsoAllow, lockfiles, changed, pairedTests = false, newBeside = false }) {
   const { lockfileProblem } = require("./node");
   const extra = [];
   const lockProblems = [];
@@ -160,6 +201,8 @@ async function outsidePlan(ctx, ref, files, { plan, alsoAllow, lockfiles, change
   const judged = new Map();
   for (const f of files) {
     if (inPlan(plan, f) || (alsoAllow.length && matchGlob(alsoAllow, f))) continue;
+    if (pairedTests && testOfPlanned(plan, f)) continue;
+    if (newBeside && (await newBesidePlanned(ctx, ref, plan, f))) continue;
     if (isLockfile(lockfiles, f)) {
       if (!judged.has(f)) judged.set(f, await lockfileProblem(ctx, ref, f, { changed }));
       const r = judged.get(f);
@@ -178,9 +221,9 @@ const changesMatchPlan = defineHelper({
   label: "Only the planned files changed",
   description: "Every changed file is named in the handoff's plan",
   sentence: "every file changed since {base} is in handoff {planKeys}, or matches {alsoAllow}",
-  params: { base: BASE, planKeys: PLAN_KEYS, alsoAllow: ALSO_ALLOW, lockfiles: LOCKFILES },
+  params: { base: BASE, planKeys: PLAN_KEYS, alsoAllow: ALSO_ALLOW, lockfiles: LOCKFILES, pairedTests: PAIRED_TESTS, newBeside: NEW_BESIDE },
   reads: ["git", "fs", "handoff"],
-  async run(ctx, { base, planKeys, alsoAllow, lockfiles }) {
+  async run(ctx, { base, planKeys, alsoAllow, lockfiles, pairedTests, newBeside }) {
     if (!needHandoff(ctx)) return;
     const plan = planFiles(ctx, planKeys);
     if (!plan.length) {
@@ -189,7 +232,7 @@ const changesMatchPlan = defineHelper({
     }
     const ref = await baseRef(ctx, base);
     const changed = await ctx.git.changedFiles(ref);
-    const { extra, lockProblems } = await outsidePlan(ctx, ref, changed, { plan, alsoAllow, lockfiles, changed });
+    const { extra, lockProblems } = await outsidePlan(ctx, ref, changed, { plan, alsoAllow, lockfiles, changed, pairedTests, newBeside });
     if (extra.length) fail("Files the plan didn't name changed: undo them, or add them to the plan", { at: listOf(extra), received: extra });
     for (const p of lockProblems) fail(p.reason, p.at ? { at: p.at } : undefined);
     if (!extra.length && !lockProblems.length) note(`${changed.length} changed file${changed.length === 1 ? "" : "s"}, all in the plan`);
@@ -207,10 +250,12 @@ const commitsScoped = defineHelper({
     planKeys: { ...PLAN_KEYS, description: `${PLAN_KEYS.description}. Empty: don't check the files` },
     alsoAllow: ALSO_ALLOW,
     lockfiles: LOCKFILES,
+    pairedTests: PAIRED_TESTS,
+    newBeside: NEW_BESIDE,
     mentions: { type: "text", label: "Message mentions", default: "{item.id}", description: "Text every commit message must have. Empty: don't check messages" },
   },
   reads: ["git", "fs", "handoff", "item"],
-  async run(ctx, { base, planKeys, alsoAllow, lockfiles, mentions }) {
+  async run(ctx, { base, planKeys, alsoAllow, lockfiles, pairedTests, newBeside, mentions }) {
     let plan = null;
     if (planKeys.length) {
       if (!needHandoff(ctx)) return;
@@ -231,7 +276,7 @@ const commitsScoped = defineHelper({
     for (const c of commits) {
       const name = `${c.sha.slice(0, 7)} "${c.subject}"`;
       if (plan) {
-        const { extra, lockProblems } = await outsidePlan(ctx, ref, c.files, { plan, alsoAllow, lockfiles, changed });
+        const { extra, lockProblems } = await outsidePlan(ctx, ref, c.files, { plan, alsoAllow, lockfiles, changed, pairedTests, newBeside });
         const out = [...extra, ...lockProblems.map((p) => p.file)];
         if (out.length) {
           bad++;
@@ -376,4 +421,5 @@ module.exports = {
   onBranch, committedSince, clean, changedOnly, noChangesTo,
   changesMatchPlan, commitsScoped, sourceHasTests, noNewMatches, validateLeavesTreeClean,
   baseRef, planFiles, inPlan, pairedTest,
+  pathInText,
 };

@@ -17,6 +17,10 @@ export interface ChangesMatchPlanParams extends Base {
   alsoAllow?: List;
   /** Allowed outside the plan only when node.lockfileExplained passes. Default package-lock.json, npm-shrinkwrap.json, yarn.lock, pnpm-lock.yaml. */
   lockfiles?: List;
+  /** A test named for a planned file (<dir>/<name>.test.*, .spec.*, __tests__/<name>.*) may change too. Default false. */
+  pairedTests?: boolean;
+  /** A new file in a folder that has a planned file may be added. Default false. */
+  newBeside?: boolean;
 }
 export interface CommitsScopedParams extends ChangesMatchPlanParams {
   /** Text every commit message must have. Default "{item.id}"; empty skips it. planKeys "" skips the file check. */
@@ -96,6 +100,7 @@ export const plan: {
   acceptanceEachHasTest: H;
   evidenceForAcceptance: Helper<EvidenceForAcceptanceParams>;
   noOpenDecisions: Helper<NoOpenDecisionsParams>;
+  testsBesideSources: H;
 };
 export const git: {
   onBranch: H;

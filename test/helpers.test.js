@@ -37,7 +37,7 @@ test("the starter helpers are all there, described, and only use Layer 0", () =>
     "github.ciPassed", "github.prOpen", "github.upToDate",
     "handoff.eachHas", "handoff.has", "handoff.status",
     "node.lintPasses", "node.lockfileExplained", "node.newTestsAreRun", "node.noNewDependencies", "node.testScriptIsReal", "node.testsPass",
-    "plan.acceptanceEachHasTest", "plan.evidenceForAcceptance", "plan.hasSections", "plan.noOpenDecisions",
+    "plan.acceptanceEachHasTest", "plan.evidenceForAcceptance", "plan.hasSections", "plan.noOpenDecisions", "plan.testsBesideSources",
     "tracker.sinceFiled", "tracker.ticketExists", "tracker.ticketHasLabel",
   ]);
   for (const h of helpers.all) {
@@ -419,6 +419,51 @@ test("tracker.sinceFiled: related tickets finished since this one was filed are 
   await bad(sinceFiled, createContext(answer({ status: "ok" }), { tool }), {}, /The job has no work item id/);
 });
 
+test("plan.testsBesideSources: a planned source's existing test must be in the plan (factory dry run)", async () => {
+  const { testsBesideSources } = helpers.plan;
+  // Shaped like DASH-207's real plan: it changed goalStore.js, but not the
+  // goalStore.test.js next to it, so the Coder couldn't update that test.
+  const dir = tmpdir();
+  write(dir, {
+    "electron/goals/goalStore.js": "x\n",
+    "electron/goals/goalStore.test.js": "t\n",
+    "electron/bots/botHandoff.js": "x\n",
+    "electron/bots/__tests__/botHandoff.js": "t\n",
+    "src/Jobs/Card.jsx": "x\n",
+    "src/Jobs/Card.stories.jsx": "s\n",
+  });
+  const ctx = (handoff) => createContext(answer(handoff), { cwd: dir });
+
+  await bad(
+    testsBesideSources,
+    ctx({ status: "ok", files: ["electron/goals/goalStore.js", "electron/bots/botHandoff.js"], tests: [] }),
+    {},
+    /add electron\/goals\/goalStore\.test\.js, electron\/bots\/__tests__\/botHandoff\.js to files/,
+  );
+  // Listed in files, or as a Planner's { test: "path: what" } entry: passes.
+  const ok1 = await ok(
+    testsBesideSources,
+    ctx({
+      status: "ok",
+      files: ["electron/goals/goalStore.js", "electron/goals/goalStore.test.js", "electron/bots/botHandoff.js"],
+      tests: [{ acceptance: "A", test: "electron/bots/__tests__/botHandoff.js: keeps the question whole" }],
+    }),
+  );
+  assert.deepEqual(ok1.notes, ["2 planned source files; every existing test next to them is in the plan"]);
+  // A file with no test, a new file, and a story aren't asked for.
+  await ok(testsBesideSources, ctx({ status: "ok", files: ["src/Jobs/Card.jsx", "src/Jobs/New.js"] }));
+  // Not a plan: not judged.
+  const asked = await ok(testsBesideSources, ctx({ status: "ask", question: "?" }));
+  assert.deepEqual(asked.notes, ["No plan (ask)"]);
+});
+
+test("planFiles reads a Planner's { test: \"path: what\" } entries (git.changesMatchPlan)", () => {
+  const { planFiles, pathInText } = require("../helpers/git");
+  const ctx = createContext(answer({ files: ["a.js"], tests: [{ acceptance: "x", test: "src/a.test.js: asserts it" }, { acceptance: "y", test: "`b.test.js` (new): asserts" }, { acceptance: "z", test: "manual: look at it" }] }));
+  assert.deepEqual(planFiles(ctx, ["files", "tests"]), ["a.js", "src/a.test.js", "b.test.js"]);
+  assert.equal(pathInText("not a path at all"), "");
+});
+
 // ---- the factory checks (DASH-156) ------------------------------------------
 
 const LOCK = (v, foo = "1.0.0") => ({
@@ -476,6 +521,35 @@ test("git.changesMatchPlan: only planned files, and the lockfile only when expla
   await ok(changesMatchPlan, at(repo, answer({ ...plan, files: ["src/*.js", "package*.json", "CHANGELOG.md"] })));
   await bad(changesMatchPlan, at(repo, answer({ summary: "s" })), {}, /^The handoff names no files in files, newFiles, tests/);
   await bad(changesMatchPlan, at(repo, { input: { answer: "no json" } }), {}, /The answer has no handoff/);
+});
+
+test("git.changesMatchPlan: a planned file's tests, and new files beside planned ones, when turned on (factory dry run)", async () => {
+  const { changesMatchPlan, commitsScoped } = helpers.git;
+  // DASH-207: the plan named goalStore.js; the fix also changed the
+  // goalStore.test.js next to it. DASH-114: the fix split a new aiLogin.js
+  // out of a planned file to stay under the size limit.
+  const repo = nodeRepo({ "electron/goals/goalStore.js": "g\n", "electron/goals/goalStore.test.js": "t\n", "electron/bots/runner.js": "r\n", "electron/bots/other.js": "o\n" });
+  const plan = { files: ["electron/goals/goalStore.js", "electron/bots/runner.js"] };
+  repo.commit({
+    "electron/goals/goalStore.js": "g2\n",
+    "electron/goals/goalStore.test.js": "t2\n",
+    "electron/goals/__tests__/goalStore.js": "t\n",
+    "electron/bots/runner.js": "r2\n",
+    "electron/bots/aiLogin.js": "new\n",
+  }, "DASH-1: fix");
+  // Off (the default): all three are outside the plan, as before.
+  await bad(changesMatchPlan, at(repo, answer(plan)), {}, /electron\/bots\/aiLogin\.js, electron\/goals\/__tests__\/goalStore\.js, electron\/goals\/goalStore\.test\.js$/);
+  // On: the tests named for a planned file, and a new file beside one, pass.
+  const r = await ok(changesMatchPlan, at(repo, answer(plan)), { pairedTests: true, newBeside: true });
+  assert.deepEqual(r.notes, ["5 changed files, all in the plan"]);
+  // Only the tests: the new file is still outside.
+  await bad(changesMatchPlan, at(repo, answer(plan)), { pairedTests: true }, /: electron\/bots\/aiLogin\.js$/);
+  // An existing file beside a planned one is never let in, nor a test for an unplanned file.
+  repo.commit({ "electron/bots/other.js": "o2\n", "electron/bots/other.test.js": "ot\n" }, "DASH-1: more");
+  await bad(changesMatchPlan, at(repo, answer(plan)), { pairedTests: true, newBeside: true }, /: electron\/bots\/other\.js$/);
+  // The same rules in commitsScoped.
+  const input = { ...answer(plan), item: { id: "DASH-1" } };
+  await bad(commitsScoped, at(repo, input), { pairedTests: true, newBeside: true }, /changes files outside the plan.*: electron\/bots\/other\.js$/);
 });
 
 test("git.commitsScoped: each commit stays in the plan and names the item", async () => {
