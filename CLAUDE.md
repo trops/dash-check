@@ -12,7 +12,8 @@ user's reference and ships to npm, so keep it true to the code.
 | `index.js`, `lib/` | Layer 0: `check`/`describe` runner (`lib/runner.js`), `expect` and matchers (`lib/expect.js`), `ctx` (`lib/context.js`: fs, git, github, run, tool), `defineHelper` and the helper registry (`lib/helper.js`), discovery of `.dash/checks/` (`lib/discover.js`) |
 | `helpers/` | Layer 1: one file per group (`handoff`, `plan`, `git`, `files`, `commands`, `node`, `github`, `tracker`); `helpers/index.js` registers them |
 | `recipe/` | Layer 2: `validateRecipe`, `runRecipe`, `recipeToCode`, `explain`, `schema.json` |
-| `cli/` | `dash-check` (`--list-helpers`, `--ci`, `new`, …) |
+| `cli/` | `dash-check` (`--list-helpers`, `--ci`, `new`, `repo`, …) |
+| `repo/` | The Repo Check (DASH-222): `profile.js` (what the repo has, its capability level), `map.js` (definitions, importers, sibling modules, health, a ticket's slice), `index.js` (`repoCheck`: fingerprint, cache, baseline, what changed). Reads through `ctx`; writes only its cache, outside the repo |
 | `examples/` | The Code Factory's checks; each has a `.sample.json` that passes and a `.bad.json` that fails (`test/examples.test.js` runs both) |
 | `test/` | `node:test` files, run by `npm test` |
 

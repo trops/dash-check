@@ -82,6 +82,12 @@ export interface Git {
   defaultBranch(): Promise<string | null>;
   fileAt(ref: string, path: string): Promise<string | null>;
   hasRef(ref: string): Promise<boolean>;
+  /** The files git tracks. */
+  trackedFiles(): Promise<string[]>;
+  /** The commit HEAD is on. */
+  head(): Promise<string>;
+  /** How often and how lately each file changed in the `sinceDays` days before HEAD's commit. */
+  activity(opts?: { sinceDays?: number }): Promise<Record<string, { commits: number; last: number }>>;
 }
 
 export interface CheckRun {
