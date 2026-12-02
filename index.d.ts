@@ -137,7 +137,12 @@ export interface Context {
   row: Record<string, any>;
   settings: Record<string, any>;
   step: Record<string, any>;
-  job: Record<string, any>;
+  /** The job's ledger (DASH-229) as Dash hands it on, with from(bot) and latest(field). */
+  job: Record<string, any> & {
+    entries?: { botId: string; botName: string; status: string; summary: string; endedAt: string | null; handoff: Record<string, any> | null; handoffRead: string | null }[];
+    from(bot: string): object | null;
+    latest(field: string): any;
+  };
   workspace: Workspace;
   env: Record<string, string | undefined>;
   /** Where fs, run and git work. */
