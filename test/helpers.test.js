@@ -139,6 +139,17 @@ test("plan.hasSections and plan.acceptanceEachHasTest", async () => {
   await bad(acceptanceEachHasTest, createContext(answer({ acceptance: [] })), {}, /acceptance is empty/);
 });
 
+test("plan.acceptanceEachHasTest checks another field, and only the statuses it's given", async () => {
+  const { acceptanceEachHasTest } = helpers.plan;
+  const params = { tests: "plan.coverage", field: "how", when: ["ok"] };
+  const plan = (coverage) => answer({ status: "ok", acceptance: ["A", "B"], plan: { coverage } });
+  const r = await ok(acceptanceEachHasTest, createContext(plan([{ acceptance: "A", how: "x" }, { acceptance: "B", how: "y" }])), params);
+  assert.deepEqual(r.notes, ["2 acceptance items, each with a how"]);
+  await bad(acceptanceEachHasTest, createContext(plan([{ acceptance: "A", how: "x" }])), params, /^No "how" in plan\.coverage for: B$/);
+  const asked = await ok(acceptanceEachHasTest, createContext(answer({ status: "ask", question: "?" })), params);
+  assert.deepEqual(asked.notes, ["No plan (ask)"]);
+});
+
 test("plan.evidenceForAcceptance: a search, and what was read and why for every acceptance item", async () => {
   const { evidenceForAcceptance: ev } = helpers.plan;
   const m = (acceptance, read = "src/a.js: run", why = "it only logs") => ({ acceptance, read, why });

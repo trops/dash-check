@@ -30,6 +30,19 @@ test("the handoff is read the way Dash reads it", () => {
   assert.deepEqual(readHandoff({ handoff: { a: 1 } }).handoff, { a: 1, status: "ok" }, "a handoff Dash parsed is used as is");
 });
 
+test("lastJsonBlock reads a handoff whose strings hold a code fence", () => {
+  const f = "```";
+  const h = { status: "ok", files: ["a.js"], tests: [{ acceptance: "A", test: `input is { answer: '${f}json\\n{}\\n${f}' }` }] };
+  const t = `Plan.\n\n${f}json\n${JSON.stringify(h, null, 2)}\n${f}\n`;
+  assert.deepEqual(lastJsonBlock(t).value, h);
+  assert.deepEqual(readHandoff({ input: { answer: t } }).handoff, h);
+  const brace = { note: `${f}json\n{"a":1}` };
+  assert.deepEqual(lastJsonBlock(`${f}json\n${JSON.stringify(brace)}\n${f}`).value, brace);
+  const broken = lastJsonBlock(`${f}json\n{"a": 1,, }\n${f}`);
+  assert.equal(broken.found, false);
+  assert.equal(broken.broken, true);
+});
+
 test("the context's data readers are {} outside Dash", () => {
   const ctx = createContext({}, { env: {} });
   for (const k of ["handoff", "item", "picks", "row", "settings", "step", "job"]) assert.deepEqual(ctx[k], {}, k);
