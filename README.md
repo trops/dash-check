@@ -332,7 +332,7 @@ Every helper in `@trops/dash-check/helpers`, from `dash-check --list-helpers --j
 | Helper | Checks | Params (default) | Example step |
 |---|---|---|---|
 | `plan.hasSections` | The handoff's plan has each section, not empty | `key` text (`plan`); `sections` list (`cause, fix, test`) | `{"use":"plan.hasSections","with":{"sections":"cause, fix, test"}}` |
-| `plan.acceptanceEachHasTest` | Plan: every item is tested | `acceptance` text (`acceptance`); `tests` text (`tests`) | `{"use":"plan.acceptanceEachHasTest"}` |
+| `plan.acceptanceEachHasTest` | Plan: every item is tested | `acceptance` text (`acceptance`); `tests` text (`tests`); `field` text (`test`); `when` list | `{"use":"plan.acceptanceEachHasTest"}` |
 | `plan.evidenceForAcceptance` | Plan: it searched for finished work, and for each acceptance item says what it read and why it's still missing | `key` text (`notYetDone`); `acceptanceKey` text (`acceptance`); `requireSearch` boolean (`true`); `when` list (`ok`) | `{"use":"plan.evidenceForAcceptance"}` |
 | `plan.noOpenDecisions` | Plan: it lists the decisions still open, and there are none | `key` text (`openDecisions`); `when` list (`ok`) | `{"use":"plan.noOpenDecisions","with":{"when":"ok, split"}}` |
 | `plan.testsBesideSources` | Plan: every source file it changes that already has a test next to it lists that test too, so the Coder may update it | `planKeys` list (`files, newFiles, tests`); `when` list (`ok`) | `{"use":"plan.testsBesideSources"}` |

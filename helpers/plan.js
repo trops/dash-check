@@ -31,24 +31,33 @@ const acceptanceEachHasTest = defineHelper({
   group: "Handoff",
   label: "Each acceptance item has a test",
   description: "Plan: every item is tested",
-  sentence: "every item in handoff.{acceptance} has a test in handoff.{tests}",
+  sentence: "every item in handoff.{acceptance} has a {field} in handoff.{tests}",
   params: {
     acceptance: { type: "text", label: "Acceptance key", default: "acceptance" },
     tests: { type: "text", label: "Tests key", default: "tests" },
+    field: {
+      type: "text",
+      label: "Entry field",
+      default: "test",
+      description: "The field each entry must fill (a test, or how the fix meets it: how)",
+    },
+    when: { type: "list", label: "Only when status is", default: [], description: "Other statuses pass; empty judges every handoff" },
   },
   reads: ["handoff"],
-  run(ctx, { acceptance, tests }) {
+  run(ctx, { acceptance, tests, field = "test", when = [] }) {
     if (!needHandoff(ctx)) return;
+    if (!judges(ctx, when)) return;
     const items = ctx.get(`handoff.${acceptance}`);
     if (!expect(items, `handoff.${acceptance}`).toBeArray(`The handoff has no ${acceptance} list`)) return;
     if (!expect(items, `handoff.${acceptance}`).not.toBeEmpty(`The handoff's ${acceptance} is empty`)) return;
-    const list = ctx.get(`handoff.${tests}`);
-    const all = Array.isArray(list) ? list : [];
+    const entries = ctx.get(`handoff.${tests}`);
+    const all = Array.isArray(entries) ? entries : [];
+    const what = field === "test" ? "test" : `"${field}" in ${tests}`;
     for (const a of items) {
       const t = all.find((x) => x && typeof x === "object" && x.acceptance === a);
-      expect(t && t.test, `the test for "${a}"`).toBeNonEmptyString(`No test for: ${a}`);
+      expect(t && t[field], `the ${field} for "${a}"`).toBeNonEmptyString(`No ${what} for: ${a}`);
     }
-    note(`${items.length} acceptance item${items.length === 1 ? "" : "s"}, each with a test`);
+    note(`${items.length} acceptance item${items.length === 1 ? "" : "s"}, each with a ${field === "test" ? "test" : field}`);
   },
 });
 
