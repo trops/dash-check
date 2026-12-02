@@ -405,6 +405,7 @@ Every helper in `@trops/dash-check/helpers`, from `dash-check --list-helpers --j
 | `dash-check --ci` | Prints a Jest-like report. A missing check counts as a failure |
 | `dash-check --json` | Gives the results as JSON |
 | `dash-check --list` | Lists the checks |
+| `dash-check --list-programs [--json]` | What a model-free bot can run, each with its plain-language explanation |
 | `dash-check --list-helpers [--json] [--input f]` | Every helper and matcher with its metadata (the composer's palette). With `--input`, it also lists the value paths in that sample |
 | `dash-check --explain <file>` | Prints a recipe as sentences, or a code file's check names |
 | `dash-check new <name> [--recipe]` | Scaffolds a check and its sample input |
@@ -454,6 +455,33 @@ console.log(renderSlice(sliceFor(r.map, { files: ["src/Jobs/JobsPanel.js"], name
 ```
 
 Nothing is written to the repo. Languages other than JS/TS are detected but not mapped yet: their map is empty rather than wrong.
+
+## Programs: bots that run code instead of an AI
+
+A Dash bot set to **"None: run a program"** runs one of these instead of a model (DASH-221). It gets the job it was handed: the item, the workspace, the picked rows, and the bot before's handoff, through `ctx`. It says what it's doing as it goes, and ends with a handoff for the next bot, or stops the job with one plain sentence.
+
+| Program | What it's for |
+|---|---|
+| **Repo Check** (`repo-check`) | Makes sure each repo can still be tested before any work starts. It runs the [Repo Check](#the-repo-check) on each of the team's repo copies (`{workRoot}/_repos/<repo>`). For the ticket's repo it also runs the tests (cached). It hands on everything it was handed, plus `repoCheck: { picked, repos }`. It stops the job when the ticket's repo is below the team's level, lost its tests since the last check, or already fails on the main branch |
+
+Every program explains itself, because a user picks it from a list. `defineProgram` refuses one that is missing any of these:
+- `label`;
+- `summary`: one sentence;
+- `does`;
+- `needs`;
+- `handsOn`;
+- `stopsWhen`;
+- a label and a description for each setting.
+
+`dash-check --list-programs --json` gives them all.
+
+```js
+const { defineProgram, registerProgram, runProgram, answerOf } = require("@trops/dash-check/programs");
+
+const r = await runProgram("repo-check", ctx, { root: "/path/to/_repos" }, { say: console.log });
+// { status: "ok", text, summary, handoff } or { status: "stopped", text, reason }
+answerOf(r); // its lines, then the handoff as a ```json block: a bot's answer
+```
 
 ## Use in Dash
 

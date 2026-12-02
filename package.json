@@ -1,6 +1,6 @@
 {
   "name": "@trops/dash-check",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Compose deterministic checks from small, described building blocks: Jest-style files, JSON recipes and helpers. Runs in Dash, in CI and on a laptop.",
   "license": "MIT",
   "author": "trops",
@@ -49,6 +49,11 @@
       "types": "./repo/index.d.ts",
       "default": "./repo/index.js"
     },
+    "./programs": {
+      "types": "./programs/index.d.ts",
+      "default": "./programs/index.js"
+    },
+    "./programs/catalog.json": "./programs/catalog.json",
     "./lib/register.js": "./lib/register.js",
     "./package.json": "./package.json"
   },
@@ -60,6 +65,7 @@
     "recipe/",
     "cli/",
     "repo/",
+    "programs/",
     "examples/",
     "README.md",
     "LICENSE"

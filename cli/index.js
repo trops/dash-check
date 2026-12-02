@@ -53,6 +53,7 @@ const USAGE = `Usage:
                                       every helper and matcher, with metadata
   dash-check --explain <file>         a check as sentences
   dash-check new <name> [--recipe]    scaffold a check and its sample input
+  dash-check --list-programs [--json]  what a model-free bot can run, each explained
   dash-check repo [--baseline] [--slice a.js,b.js] [--names fn] [--cache dir]
                                       what the repo has (tests, lint, UI checks), what
                                       the factory may do in it, its health, and the
@@ -78,6 +79,7 @@ function parseArgs(argv) {
         if (argv[i + 1] && !argv[i + 1].startsWith("-")) a.names.push(...argv[++i].split(",").filter(Boolean));
       } else if (v === "--list") a.list = true;
       else if (v === "--list-helpers") a.listHelpers = true;
+      else if (v === "--list-programs") a.listPrograms = true;
       else if (v === "--json") a.json = true;
       else if (v === "--explain") a.explain = val();
       else if (v === "--recipe") a.recipe = true;
@@ -609,6 +611,12 @@ async function main(argv, io = {}) {
   if (a.create !== undefined) return createCmd(a, out);
   if (a.listHelpers) return listHelpersCmd(a, out);
   if (a.repoCmd) return repoCmd(a, out);
+  if (a.listPrograms) {
+    const list = require("../programs").listPrograms();
+    if (a.json) out.log(JSON.stringify(list, null, 2));
+    else for (const m of list) out.log(`${m.label} (${m.id}): ${m.summary}`);
+    return 0;
+  }
   if (a.explain) return explainCmd(a, out);
   if (a.list) return listCmd(a, out);
   if (a.watch) return watch(a, out, io.signal);
