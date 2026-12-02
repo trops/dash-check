@@ -58,7 +58,7 @@ test("checkProgramSettings says what's wrong in plain words", () => {
   assert.equal(bad.ok, false);
   assert.match(bad.error, /^Repo Check: .*baseline/);
   const extra = programs.checkProgramSettings("repo-check", { color: "red" });
-  assert.match(extra.error, /has no param "color"/);
+  assert.equal(extra.error, 'Repo Check has no setting "color" (it has root, baseline, minLevel, stopOnDrop)');
   assert.deepEqual(programs.checkProgramSettings("repo-check", { minLevel: 2 }).params.minLevel, 2);
 });
 
