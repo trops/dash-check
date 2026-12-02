@@ -142,4 +142,4 @@ const noOpenDecisions = defineHelper({
   },
 });
 
-module.exports = { hasSections, acceptanceEachHasTest, evidenceForAcceptance, noOpenDecisions };
+module.exports = { hasSections, acceptanceEachHasTest, evidenceForAcceptance, noOpenDecisions, judges };

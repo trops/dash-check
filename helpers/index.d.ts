@@ -120,6 +120,6 @@ export const node: {
   newTestsAreRun: Helper<NewTestsAreRunParams>;
 };
 export const github: { prOpen: H; ciPassed: H; upToDate: H };
-export const tracker: { ticketExists: H; ticketHasLabel: H };
+export const tracker: { ticketExists: H; ticketHasLabel: H; sinceFiled: H };
 /** Every starter helper. */
 export const all: H[];

@@ -38,7 +38,7 @@ test("the starter helpers are all there, described, and only use Layer 0", () =>
     "handoff.eachHas", "handoff.has", "handoff.status",
     "node.lintPasses", "node.lockfileExplained", "node.newTestsAreRun", "node.noNewDependencies", "node.testScriptIsReal", "node.testsPass",
     "plan.acceptanceEachHasTest", "plan.evidenceForAcceptance", "plan.hasSections", "plan.noOpenDecisions",
-    "tracker.ticketExists", "tracker.ticketHasLabel",
+    "tracker.sinceFiled", "tracker.ticketExists", "tracker.ticketHasLabel",
   ]);
   for (const h of helpers.all) {
     const m = h.meta;
@@ -345,6 +345,78 @@ test("tracker helpers, with a fake tool", async () => {
   await ok(ticketHasLabel, ctx("7"), { label: "bug", provider: "github", tool: "getIssue", idArg: "number" });
   await bad(ticketExists, createContext({ item: { id: "X-1" } }, { env: {} }), {}, /only works when Dash runs the check/);
   assert.ok(expect.has("toContain"));
+});
+
+test("tracker.sinceFiled: related tickets finished since this one was filed are accounted for (DASH-218)", async () => {
+  const { sinceFiled } = helpers.tracker;
+  // Shaped like Atlassian's MCP answers for DASH-195 (filed Nov 29, parent DASH-193).
+  const issues = {
+    "DASH-195": { key: "DASH-195", fields: { created: "2026-11-29T17:15:50.410-0500", parent: { key: "DASH-193" }, issuelinks: [] } },
+    "DASH-9": { key: "DASH-9", fields: { created: "2026-11-01T10:00:00.000-0500", issuelinks: [] } },
+    "DASH-8": {
+      key: "DASH-8",
+      fields: { created: "2026-11-01T10:00:00.000-0500", issuelinks: [{ outwardIssue: { key: "DASH-7" } }] },
+    },
+  };
+  const searches = {
+    "DASH-195": [
+      { key: "DASH-201", fields: { resolutiondate: "2026-11-29T17:02:54.680-0500" } }, // before it was filed
+      { key: "DASH-194", fields: { resolutiondate: "2026-11-30T19:58:10.285-0500" } },
+    ],
+    "DASH-8": [],
+  };
+  const calls = [];
+  const tool = async (provider, name, args) => {
+    calls.push([provider, name, args]);
+    if (name === "getJiraIssue") return issues[args.issueIdOrKey] ? { issues: { nodes: [issues[args.issueIdOrKey]] } } : null;
+    const id = /key != "([^"]+)"/.exec(args.jql)[1];
+    return { issues: { nodes: searches[id] || [] } };
+  };
+  const ctx = (handoff, id = "DASH-195") => createContext(answer(handoff, { item: { id } }), { tool });
+  const P = { cloudId: "c1" };
+
+  // DASH-195's original plan: no word on DASH-194, finished after it was filed.
+  await bad(sinceFiled, ctx({ status: "ok" }), P, /^DASH-194 was finished after DASH-195 was filed: say whether it changes the plan/);
+  assert.deepEqual(calls[0], ["jira", "getJiraIssue", { issueIdOrKey: "DASH-195", fields: ["created", "parent", "issuelinks"], cloudId: "c1" }]);
+  assert.equal(calls[1][1], "searchJiraIssuesUsingJql");
+  assert.equal(
+    calls[1][2].jql,
+    '(parent = "DASH-193" OR issue in linkedIssues("DASH-195")) AND key != "DASH-195" AND resolved >= "2026-11-28" ORDER BY resolved ASC'
+  );
+  assert.equal(calls[1][2].cloudId, "c1");
+
+  // The revised plan says what DASH-194 changed; DASH-201 (finished before it was filed) isn't asked for.
+  const revised = { status: "ok", sinceFiled: [{ key: "DASH-194", changesPlan: true, how: "the stat cards pass now: prove the check with a fixture story" }] };
+  const r = await ok(sinceFiled, ctx(revised), P);
+  assert.deepEqual(r.notes, ["1 ticket finished since DASH-195 was filed: DASH-194"]);
+
+  // changesPlan true with no how; changesPlan missing.
+  await bad(sinceFiled, ctx({ status: "ok", sinceFiled: [{ key: "DASH-194", changesPlan: true, how: " " }] }), P, /DASH-194 changes the plan, but handoff.sinceFiled doesn't say how/);
+  await bad(sinceFiled, ctx({ status: "ok", sinceFiled: [{ key: "DASH-194" }] }), P, /entry DASH-194 has no changesPlan: say true or false/);
+  await ok(sinceFiled, ctx({ status: "ok", sinceFiled: [{ key: "DASH-194", changesPlan: false }] }), P);
+
+  // Nothing finished since: passes with a note.
+  const none = await ok(sinceFiled, ctx({ status: "ok" }, "DASH-8"));
+  assert.deepEqual(none.notes, ["No related ticket was finished since DASH-8 was filed"]);
+  assert.match(calls.at(-1)[2].jql, /^\(issue in linkedIssues\("DASH-8"\)\) AND/);
+
+  // No parent and no links: passes without a search.
+  const n = calls.length;
+  const lone = await ok(sinceFiled, ctx({ status: "ok" }, "DASH-9"));
+  assert.deepEqual(lone.notes, ["DASH-9 has no parent and no links: nothing to account for"]);
+  assert.equal(calls.length, n + 1);
+
+  // A status other than ok isn't judged (and the tracker isn't called).
+  const m = calls.length;
+  const asked = await ok(sinceFiled, ctx({ status: "ask", question: "?" }));
+  assert.deepEqual(asked.notes, ["No plan (ask)"]);
+  assert.equal(calls.length, m);
+
+  // A custom search, an unknown ticket, no item.
+  await bad(sinceFiled, ctx({ status: "ok" }), { jql: "parent = @parent AND key != @id AND resolved >= @since" }, /DASH-194 was finished/);
+  assert.equal(calls.at(-1)[2].jql, 'parent = "DASH-193" AND key != "DASH-195" AND resolved >= "2026-11-28"');
+  await bad(sinceFiled, ctx({ status: "ok" }, "DASH-404"), {}, /DASH-404 isn't in jira: check the id/);
+  await bad(sinceFiled, createContext(answer({ status: "ok" }), { tool }), {}, /The job has no work item id/);
 });
 
 // ---- the factory checks (DASH-156) ------------------------------------------
