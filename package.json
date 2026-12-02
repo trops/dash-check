@@ -53,6 +53,7 @@
       "types": "./programs/index.d.ts",
       "default": "./programs/index.js"
     },
+    "./programs/catalog.json": "./programs/catalog.json",
     "./lib/register.js": "./lib/register.js",
     "./package.json": "./package.json"
   },

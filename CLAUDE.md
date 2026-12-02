@@ -13,7 +13,7 @@ user's reference and ships to npm, so keep it true to the code.
 | `helpers/` | Layer 1: one file per group (`handoff`, `plan`, `git`, `files`, `commands`, `node`, `github`, `tracker`); `helpers/index.js` registers them |
 | `recipe/` | Layer 2: `validateRecipe`, `runRecipe`, `recipeToCode`, `explain`, `schema.json` |
 | `cli/` | `dash-check` (`--list-helpers`, `--ci`, `new`, `repo`, …) |
-| `lib/program.js`, `programs/` | Programs a model-free bot runs (DASH-221): `defineProgram` (refuses one without label, summary, does, needs, handsOn, stopsWhen and described settings), the registry, `runProgram`, `answerOf`; `programs/index.js` registers the built-ins (`repo-check`) |
+| `lib/program.js`, `programs/` | Programs a model-free bot runs (DASH-221): `defineProgram` (refuses one without label, summary, does, needs, handsOn, stopsWhen and described settings), the registry, `runProgram`, `answerOf`; `programs/index.js` registers the built-ins (`repo-check`); `programs/catalog.json` is their metadata for apps that can't load code (regenerate with `node scripts/catalog.js` after changing a program; a test fails when it's stale) |
 | `repo/` | The Repo Check (DASH-222): `profile.js` (what the repo has, its capability level), `map.js` (definitions, importers, sibling modules, health, a ticket's slice), `index.js` (`repoCheck`: fingerprint, cache, baseline, what changed). Reads through `ctx`; writes only its cache, outside the repo |
 | `examples/` | The Code Factory's checks; each has a `.sample.json` that passes and a `.bad.json` that fails (`test/examples.test.js` runs both) |
 | `test/` | `node:test` files, run by `npm test` |

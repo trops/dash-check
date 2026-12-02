@@ -1,0 +1,42 @@
+[
+  {
+    "id": "repo-check",
+    "label": "Repo Check",
+    "summary": "Makes sure each repo can still be tested before any work starts.",
+    "does": "Looks at each of the team's repos: which test tool it uses and how to run one test file, its lint and build scripts, and its UI tooling. It runs the ticket's repo's tests once on the main branch and reuses that result until the repo changes. It compares everything with the last check.",
+    "needs": "Dash's copies of the team's repos (one folder each, under the repos folder). The ticket's repo when the bot before names one.",
+    "handsOn": "Everything it was handed, plus what each repo supports: its level (no tests, tests, tests and lint, screenshots), how to run its tests and one test file, and its health. The Coder writes tests the repo's way from this.",
+    "stopsWhen": "The ticket's repo has no tests, its tests were removed since the last check, or they already fail on the main branch. The job stops before any AI runs, and says which repo, what changed, and that Dash can open a PR adding tests.",
+    "params": {
+      "root": {
+        "type": "path",
+        "label": "Repos folder",
+        "description": "The folder holding Dash's copy of each repo, one folder per repo",
+        "default": "{workRoot}/_repos"
+      },
+      "baseline": {
+        "type": "select",
+        "label": "Run the tests",
+        "description": "Run the tests of the ticket's repo only (picked), of every repo (all), or none. Results are reused until a repo changes",
+        "default": "picked",
+        "options": [
+          "picked",
+          "all",
+          "none"
+        ]
+      },
+      "minLevel": {
+        "type": "number",
+        "label": "Lowest level to work on",
+        "description": "Stop the job when the ticket's repo is below this level (0 no tests, 1 tests, 2 tests and lint, 3 plus screenshots)",
+        "default": 1
+      },
+      "stopOnDrop": {
+        "type": "boolean",
+        "label": "Stop when a repo got worse",
+        "description": "Stop the job when the ticket's repo lost its tests, its test script, or its passing base suite since the last check",
+        "default": true
+      }
+    }
+  }
+]

@@ -38,6 +38,13 @@ test("every registered program explains itself in plain words", () => {
   }
 });
 
+test("programs/catalog.json is every built-in program's metadata, up to date", () => {
+  const fresh = require("child_process").spawnSync(process.execPath, [require("path").join(__dirname, "..", "scripts", "catalog.js"), "--check"], { encoding: "utf8" });
+  assert.equal(fresh.status, 0, fresh.stderr);
+  const catalog = require("../programs/catalog.json");
+  assert.ok(catalog.some((m) => m.id === "repo-check" && m.label === "Repo Check"));
+});
+
 test("defineProgram refuses a program missing any of its explanation", () => {
   for (const k of Object.keys(programs.PROGRAM_TEXTS)) {
     const def = { ...FULL, [k]: " " };
