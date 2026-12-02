@@ -142,4 +142,57 @@ const noOpenDecisions = defineHelper({
   },
 });
 
-module.exports = { hasSections, acceptanceEachHasTest, evidenceForAcceptance, noOpenDecisions, judges };
+const SOURCE = /\.(js|jsx|ts|tsx|mjs|cjs)$/;
+const NOT_SOURCE = /(\.(test|spec|stories)\.[^/]+$)|(^|\/)__tests__\//;
+
+/**
+ * The tests a source file already has next to it: <dir>/<name>.test.* or
+ * .spec.*, and <dir>/__tests__/<name>.*. The same pairing git.sourceHasTests
+ * uses, so the plan check and the code check agree.
+ */
+async function testsBeside(ctx, src) {
+  const slash = src.lastIndexOf("/");
+  const dir = slash < 0 ? "" : src.slice(0, slash + 1);
+  const file = src.slice(slash + 1);
+  const name = file.replace(/\.[^.]+$/, "");
+  const found = await ctx.fs.list([`${dir}${name}.{test,spec}.*`, `${dir}__tests__/${name}.*`]);
+  return (found || []).filter((f) => f !== src);
+}
+
+const testsBesideSources = defineHelper({
+  id: "plan.testsBesideSources",
+  group: "Handoff",
+  label: "The plan includes the tests next to its files",
+  description:
+    "Plan: every source file it changes that already has a test next to it lists that test too, so the Coder may update it",
+  sentence: "for every source file in handoff.{planKeys}, its existing test is in the plan",
+  params: {
+    planKeys: { type: "list", label: "Plan keys", default: ["files", "newFiles", "tests"], description: "Handoff keys that list files" },
+    when: { type: "list", label: "Only when status is", default: ["ok"], description: "Other statuses pass; empty judges every handoff" },
+  },
+  reads: ["handoff", "fs"],
+  async run(ctx, { planKeys, when }) {
+    if (!needHandoff(ctx)) return;
+    if (!judges(ctx, when)) return;
+    const { planFiles, inPlan } = require("./git");
+    const plan = planFiles(ctx, planKeys);
+    const sources = plan.filter((f) => SOURCE.test(f) && !NOT_SOURCE.test(f));
+    const missing = [];
+    for (const src of sources) {
+      if (!(await ctx.fs.exists(src))) continue; // a new file has no test yet
+      for (const t of await testsBeside(ctx, src)) {
+        if (!inPlan(plan, t) && !missing.includes(t)) missing.push(t);
+      }
+    }
+    if (missing.length) {
+      fail(
+        `The plan changes files whose tests aren't in it: add ${missing.join(", ")} to files. The Coder may only change planned files, so it couldn't update these tests.`,
+        { received: missing },
+      );
+      return;
+    }
+    note(`${sources.length} planned source file${sources.length === 1 ? "" : "s"}; every existing test next to them is in the plan`);
+  },
+});
+
+module.exports = { hasSections, acceptanceEachHasTest, evidenceForAcceptance, noOpenDecisions, testsBesideSources, judges };
