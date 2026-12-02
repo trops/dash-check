@@ -150,7 +150,7 @@ check("the work is ready for review", async (ctx) => {
 });
 ```
 
-There are 34, in eight groups: `handoff`, `plan`, `git`, `files`, `commands`, `node`, `github` and `tracker`. The [helper reference](#helper-reference) lists every one with its params, defaults and an example step.
+There are 35, in eight groups: `handoff`, `plan`, `git`, `files`, `commands`, `node`, `github` and `tracker`. The [helper reference](#helper-reference) lists every one with its params, defaults and an example step.
 
 `npx dash-check --list-helpers` lists each one with its params and defaults.
 
@@ -168,10 +168,12 @@ Checks on a planning bot's handoff, before anyone writes code. They read only th
 |---|---|---|
 | `plan.evidenceForAcceptance` | The plan has no `notYetDone`; its `searchedDone` (what it searched for done work, and found) is empty; an acceptance item has no `missing` entry `{ acceptance, read, why }` with the same text and a non-empty `read` and `why`; or it says some code was "not read" | `key` (`notYetDone`), `acceptanceKey` (`acceptance`), `requireSearch` (true), `when` (`ok`; empty judges every handoff) |
 | `plan.noOpenDecisions` | The plan has no `openDecisions` list, or the list isn't empty (then the bot should ask, not plan) | `key` (`openDecisions`), `when` (`ok`) |
+| `tracker.sinceFiled` | A ticket in the same parent, or linked to this one, was finished after this one was filed and isn't in the handoff's `sinceFiled` list `{ key, changesPlan, how }`; an entry has no `changesPlan` (true or false); or `changesPlan` is true and `how` is empty. Epics are written up front, so a later ticket can describe code an earlier one has since changed. It reads the tracker through `ctx.tool`, so it runs only in Dash; with no parent and no links it passes | `key` (`sinceFiled`), `when` (`ok`), `cloudId` (empty; Atlassian's MCP needs it), `jql` (empty: same parent or linked, resolved since filed; yours may use `@id`, `@parent`, `@since`), `provider`, `tool`, `searchTool` (`searchJiraIssuesUsingJql`), `idArg`, `id` |
 
 ```json
 { "use": "plan.evidenceForAcceptance" }
 { "use": "plan.noOpenDecisions", "with": { "when": "ok, split" } }
+{ "use": "tracker.sinceFiled", "with": { "provider": "Atlassian MCP", "cloudId": "<your site id>" } }
 ```
 
 A handoff both pass:
@@ -191,6 +193,8 @@ A handoff both pass:
   "openDecisions": []
 }
 ```
+
+With DASH-194 finished after DASH-195 was filed (same epic), `tracker.sinceFiled` on DASH-195 fails: "DASH-194 was finished after DASH-195 was filed: say whether it changes the plan". It passes with `"sinceFiled": [{ "key": "DASH-194", "changesPlan": true, "how": "the stat cards pass now: prove the check with a fixture story" }]`.
 
 With a question in `openDecisions` (`["Which colour?"]`), `plan.noOpenDecisions` fails: "The plan leaves decisions open: Which colour?. Don't plan: answer status ask with the question for the user." With no `searchedDone` or no `missing` entry for an item, `plan.evidenceForAcceptance` fails saying what to add.
 
@@ -387,6 +391,7 @@ Every helper in `@trops/dash-check/helpers`, from `dash-check --list-helpers --j
 |---|---|---|---|
 | `tracker.ticketExists` | The work item is in the tracker | `provider` text (`jira`); `tool` text (`getJiraIssue`); `idArg` text (`issueIdOrKey`); `id` text (`{item.id}`) | `{"use":"tracker.ticketExists"}` |
 | `tracker.ticketHasLabel` | The work item carries a label | `label` text (required); `provider` text (`jira`); `tool` text (`getJiraIssue`); `idArg` text (`issueIdOrKey`); `id` text (`{item.id}`) | `{"use":"tracker.ticketHasLabel","with":{"label":"factory"}}` |
+| `tracker.sinceFiled` | Plan: every related ticket (same parent, or linked) finished after this one was filed is in the handoff, saying whether it changes the plan | `key` text (`sinceFiled`); `when` list (`ok`); `provider` text (`jira`); `tool` text (`getJiraIssue`); `idArg` text (`issueIdOrKey`); `id` text (`{item.id}`); `searchTool` text (`searchJiraIssuesUsingJql`); `cloudId` text; `jql` text | `{"use":"tracker.sinceFiled","with":{"cloudId":"<site id>"}}` |
 
 ## The CLI
 
