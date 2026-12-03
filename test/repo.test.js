@@ -111,6 +111,9 @@ test("the baseline runs once per fingerprint, and a newly failing base suite is 
   const broken = await repo.repoCheck(ctxIn(r.dir), { cacheDir: cache, baseline: true });
   assert.equal(broken.baseline.passed, false);
   assert.ok(broken.changes.dropped.includes("its tests now fail on the base branch"));
+  const notAsked = await repo.repoCheck(ctxIn(r.dir), { cacheDir: cache });
+  assert.equal(notAsked.cached, true);
+  assert.equal(notAsked.baseline, null, "tests not asked for: the cached run isn't reported");
 });
 
 test("a repo with no runnable test script gets no baseline, and says why", async () => {

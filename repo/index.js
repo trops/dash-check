@@ -176,7 +176,8 @@ async function repoCheck(ctx, { cacheDir = null, baseline = false, twice = false
   const prev = cacheDir ? readCache(cacheDir, "last") : null;
   const cached = cacheDir ? readCache(cacheDir, fingerprint) : null;
   if (cached && (!baseline || baselineReusable(cached.baseline))) {
-    return { ...cached, fingerprint, cached: true, changes: { first: false, dropped: [], rose: [] } };
+    // Tests not asked for: none reported, even when the cache has a run.
+    return { ...cached, ...(baseline ? {} : { baseline: null }), fingerprint, cached: true, changes: { first: false, dropped: [], rose: [] } };
   }
   const profile = await profileRepo(ctx, { files });
   const activity = await ctx.git.activity({ sinceDays });
