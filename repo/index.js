@@ -33,26 +33,97 @@ async function fingerprintOf(ctx, files) {
   return h.digest("hex").slice(0, 16);
 }
 
-/** Run the repo's tests once (twice with `twice`) to see where it stands. */
+/**
+ * The tool a run couldn't find ("npm"), or null. Only the shell's own exit
+ * 127 ("command not found", or "env: node: No such file or directory")
+ * counts: a test run's output can say "not found" for its own reasons.
+ */
+function missingToolOf(r, cmd) {
+  if (r.code !== 127) return null;
+  const m = /env: '?([\w.+-]+)'?: No such file or directory/.exec(`${r.stderr || ""}`);
+  return m ? m[1] : String(cmd).trim().split(/\s+/)[0];
+}
+
+// How each package manager installs exactly what its lockfile says, writing
+// nothing the repo tracks.
+const INSTALL = [
+  ["package-lock.json", "npm ci"],
+  ["npm-shrinkwrap.json", "npm ci"],
+  ["yarn.lock", "yarn install --frozen-lockfile"],
+  ["pnpm-lock.yaml", "pnpm install --frozen-lockfile"],
+  ["bun.lockb", "bun install --frozen-lockfile"],
+];
+
+/**
+ * The command that installs the repo's dependencies when it has some, they
+ * aren't installed (a fresh copy has no node_modules) and a lockfile says
+ * exactly which; else null. Without a lockfile an install would write one.
+ */
+async function installCommand(ctx) {
+  let pkg = null;
+  try {
+    pkg = JSON.parse(await ctx.fs.read("package.json"));
+  } catch (_e) {
+    return null;
+  }
+  const deps = Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) });
+  if (!deps.length || (await ctx.fs.exists("node_modules"))) return null;
+  for (const [lock, cmd] of INSTALL) if (await ctx.fs.exists(lock)) return cmd;
+  return null;
+}
+
+const tailOf = (r) =>
+  `${r.stdout}\n${r.stderr}`
+    .split("\n")
+    .filter((l) => l.trim())
+    .slice(-15)
+    .join("\n");
+
+/**
+ * Run the repo's tests once (twice with `twice`) to see where it stands.
+ * It installs the dependencies first (from the lockfile) when they aren't
+ * there. A tool it
+ * can't find, or an install that fails, is "couldn't run" (ran: false, with
+ * why), never "the tests fail".
+ */
 async function baselineOf(ctx, profile, { command, timeoutSec = 1800, twice = false } = {}) {
   const cmd = command || (profile.scripts.testScriptReal ? "npm test" : profile.scripts.ci ? "npm run ci" : null);
   if (!cmd) return { ran: false, why: "the repo has no test script Dash can run" };
+  const install = await installCommand(ctx);
+  if (install) {
+    const r = await ctx.run(install, { timeoutSec, env: { CI: "1" } });
+    const tool = missingToolOf(r, install);
+    if (tool) return { ran: false, why: `\`${tool}\` isn't installed where Dash can find it, so its tests couldn't run`, missing: tool };
+    if (r.code !== 0) return { ran: false, why: `installing its dependencies (${install}) failed, so its tests couldn't run`, install, tail: tailOf(r) };
+  }
   const once = async () => {
     const t = Date.now();
     const r = await ctx.run(cmd, { timeoutSec, env: { CI: "1" } });
-    const out = `${r.stdout}\n${r.stderr}`.split("\n");
-    return { passed: r.code === 0, code: r.code, timedOut: r.timedOut, seconds: Math.round((Date.now() - t) / 1000), tail: out.filter((l) => l.trim()).slice(-15).join("\n") };
+    return { passed: r.code === 0, code: r.code, timedOut: r.timedOut, seconds: Math.round((Date.now() - t) / 1000), tail: tailOf(r), missing: missingToolOf(r, cmd) };
   };
   const first = await once();
+  if (first.missing) return { ran: false, why: `\`${first.missing}\` isn't installed where Dash can find it, so its tests couldn't run`, missing: first.missing };
   const second = twice ? await once() : null;
   return {
     ran: true,
     command: cmd,
+    ...(install ? { installed: install } : {}),
     passed: first.passed && (!second || second.passed),
     flaky: !!second && first.passed !== second.passed,
     first,
     second,
   };
+}
+
+/**
+ * Whether a cached baseline can be reused: one that ran, or that had no test
+ * script. One that couldn't run (a missing tool, a failed install, or an
+ * old result whose shell couldn't find npm) runs again.
+ */
+function baselineReusable(b) {
+  if (!b) return false;
+  if (!b.ran) return b.why === "the repo has no test script Dash can run";
+  return !(b.first && (b.first.code === 127 || b.first.missing));
 }
 
 function readCache(dir, fp) {
@@ -104,8 +175,9 @@ async function repoCheck(ctx, { cacheDir = null, baseline = false, twice = false
   const fingerprint = await fingerprintOf(ctx, files);
   const prev = cacheDir ? readCache(cacheDir, "last") : null;
   const cached = cacheDir ? readCache(cacheDir, fingerprint) : null;
-  if (cached && (!baseline || cached.baseline)) {
-    return { ...cached, fingerprint, cached: true, changes: { first: false, dropped: [], rose: [] } };
+  if (cached && (!baseline || baselineReusable(cached.baseline))) {
+    // Tests not asked for: none reported, even when the cache has a run.
+    return { ...cached, ...(baseline ? {} : { baseline: null }), fingerprint, cached: true, changes: { first: false, dropped: [], rose: [] } };
   }
   const profile = await profileRepo(ctx, { files });
   const activity = await ctx.git.activity({ sinceDays });
@@ -127,6 +199,7 @@ module.exports = {
   runOneFor,
   fingerprintOf,
   baselineOf,
+  baselineReusable,
   compare,
   exportsOf,
   roleOf,
