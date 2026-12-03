@@ -51,9 +51,20 @@ const ticketHasLabel = defineHelper({
   params: { label: { type: "text", label: "Label", required: true }, ...TRACKER },
   reads: ["tool", "item"],
   async run(ctx, p) {
-    const t = await fetchTicket(ctx, p);
-    if (!t) return;
-    const raw = (t.fields && t.fields.labels) || t.labels || [];
+    if (!p.id) {
+      fail("The job has no work item id: run it on a job with an item, or set the item id");
+      return;
+    }
+    const labelsOf = (a) => {
+      const f = fieldsOf(issueOf(a, p.id));
+      return isObj(f) ? f.labels : undefined;
+    };
+    const t = await withFields(ctx, p.provider, p.tool, { [p.idArg]: p.id, fields: ["labels"] }, (a) => labelsOf(a) !== undefined);
+    if (!t || (typeof t === "object" && !Object.keys(t).length)) {
+      fail(`${p.id} isn't in ${p.provider}: check the id`);
+      return;
+    }
+    const raw = labelsOf(t) || t.labels || [];
     const labels = raw.map((l) => (l && typeof l === "object" ? l.name : l));
     expect(labels, `${p.id}'s labels`).toContain(p.label, `${p.id} has no label "${p.label}": add it`);
   },
@@ -87,6 +98,24 @@ function issuesIn(answer) {
 /** The one issue a get answers with (the first with a key), else the answer itself. */
 const issueOf = (answer, id) => issuesIn(answer).find((i) => i.key === id) || issuesIn(answer)[0] || answer;
 const fieldsOf = (issue) => (isObj(issue) && isObj(issue.fields) ? issue.fields : issue || {});
+
+/**
+ * A tracker call whose answer has what we need. Atlassian's MCP leaves out
+ * fields its default view doesn't show (created, parent, resolutiondate):
+ * when they're missing, ask again for its "evidence" view. A tracker that
+ * doesn't know `view` keeps its first answer.
+ */
+async function withFields(ctx, provider, tool, args, has) {
+  const first = await ctx.tool(provider, tool, args);
+  if (has(first)) return first;
+  let again;
+  try {
+    again = await ctx.tool(provider, tool, { ...args, view: "evidence" });
+  } catch (_e) {
+    return first;
+  }
+  return has(again) ? again : first;
+}
 
 /** Ticket keys linked to an issue (Jira's issuelinks, either direction). */
 function linkedKeys(fields) {
@@ -154,16 +183,27 @@ const sinceFiled = defineHelper({
       fail("The job has no work item id: run it on a job with an item, or set the item id");
       return;
     }
-    const got = await ctx.tool(p.provider, p.tool, { [p.idArg]: p.id, fields: ["created", "parent", "issuelinks"], ...extra });
-    const issue = issueOf(got, p.id);
-    const f = fieldsOf(issue);
-    if (!got || !isObj(f) || !Object.keys(f).length) {
+    const createdOf = (a) => {
+      const f = fieldsOf(issueOf(a, p.id));
+      return isObj(f) ? time(f.created) : null;
+    };
+    const got = await withFields(
+      ctx,
+      p.provider,
+      p.tool,
+      { [p.idArg]: p.id, fields: ["created", "parent", "issuelinks"], ...extra },
+      (a) => createdOf(a) !== null
+    );
+    const f = fieldsOf(issueOf(got, p.id));
+    const foundIt = issuesIn(got).some((i) => i.key === p.id);
+    if (!got || (!foundIt && (!isObj(f) || !Object.keys(f).length))) {
       fail(`${p.id} isn't in ${p.provider}: check the id`);
       return;
     }
-    const created = time(f.created);
+    const created = createdOf(got);
     if (created === null) {
-      fail(`${p.id} has no created date in ${p.provider}'s answer: check the tool (${p.tool})`);
+      // Found, but without its fields: never call a found ticket missing.
+      fail(`${p.id} is in ${p.provider}, but its answer has no created date (even with view "evidence"): check the tool (${p.tool}) and its fields`);
       return;
     }
     const parent = f.parent && typeof f.parent.key === "string" ? f.parent.key : "";
@@ -172,7 +212,18 @@ const sinceFiled = defineHelper({
       return;
     }
     const jql = sinceJql(p.jql, { id: p.id, parent, since: dayBefore(created) });
-    const found = await ctx.tool(p.provider, p.searchTool, { jql, fields: ["summary", "resolutiondate"], maxResults: MAX_FOUND, ...extra });
+    // Each ticket's resolution date is what tells "finished since" apart
+    // from "finished before" (the search is a day wide).
+    const found = await withFields(
+      ctx,
+      p.provider,
+      p.searchTool,
+      { jql, fields: ["summary", "resolutiondate"], maxResults: MAX_FOUND, ...extra },
+      (a) => {
+        const list = issuesIn(a).filter((i) => i.key !== p.id);
+        return list.every((i) => isObj(fieldsOf(i)) && fieldsOf(i).resolutiondate !== undefined);
+      }
+    );
     // The search is a day wide (JQL dates are in the tracker user's time zone):
     // keep the tickets finished after this one was filed, or with no date given.
     const finished = issuesIn(found).filter((i) => {

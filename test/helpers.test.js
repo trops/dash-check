@@ -710,3 +710,62 @@ test("a list param keeps the commas in a glob's {a,b}", async () => {
   await ok(h, createContext({}), { globs: "**/*.{js,jsx}, !src/{a,b}/**,x" });
   assert.deepEqual(seen[0], ["**/*.{js,jsx}", "!src/{a,b}/**", "x"]);
 });
+
+test("tracker helpers ask Atlassian's MCP for its evidence view when its default leaves fields out (DASH-243)", async () => {
+  const { sinceFiled, ticketHasLabel } = helpers.tracker;
+  // Atlassian Official MCP V2, as seen in Dash Test: the default (compact)
+  // view drops created, parent, labels and resolutiondate.
+  const full = {
+    "DASH-241": { key: "DASH-241", fields: { created: "2026-12-03T13:54:34.400-0500", parent: { key: "DASH-238" }, labels: ["dash-test"] } },
+  };
+  const finished = [
+    { key: "DASH-240", fields: { summary: "before", resolutiondate: "2026-12-03T10:00:00.000-0500" } },
+    { key: "DASH-243", fields: { summary: "after", resolutiondate: "2026-12-03T15:00:00.000-0500" } },
+  ];
+  const strip = (i) => ({ key: i.key, fields: { summary: i.fields.summary } });
+  const calls = [];
+  const v2 = async (_provider, name, args) => {
+    calls.push([name, args.view || "compact"]);
+    if (name === "getJiraIssue") {
+      const i = full[args.issueIdOrKey];
+      if (!i) return null;
+      return { data: args.view === "evidence" ? i : { key: i.key, fields: {} } };
+    }
+    return { data: { isLast: true, issues: args.view === "evidence" ? finished : finished.map(strip) } };
+  };
+  const ctx = (handoff, tool = v2) => createContext(answer(handoff, { item: { id: "DASH-241" } }), { tool });
+
+  // The ticket is found (it was called missing before), and only the ticket
+  // finished after it was filed is asked for, not the one finished before.
+  await bad(sinceFiled, ctx({ status: "ok" }), { cloudId: "c1" }, /^DASH-243 was finished after DASH-241 was filed/);
+  assert.deepEqual(calls, [
+    ["getJiraIssue", "compact"],
+    ["getJiraIssue", "evidence"],
+    ["searchJiraIssuesUsingJql", "compact"],
+    ["searchJiraIssuesUsingJql", "evidence"],
+  ]);
+  const r = await ok(sinceFiled, ctx({ status: "ok", sinceFiled: [{ key: "DASH-243", changesPlan: false }] }), { cloudId: "c1" });
+  assert.deepEqual(r.notes, ["1 ticket finished since DASH-241 was filed: DASH-243"]);
+
+  // Labels too.
+  await ok(ticketHasLabel, ctx({ status: "ok" }), { label: "dash-test" });
+
+  // A tracker whose answer already has the fields is asked once.
+  calls.length = 0;
+  const plain = async (_p, name, args) => {
+    calls.push([name, args.view || "compact"]);
+    return name === "getJiraIssue" ? { data: full[args.issueIdOrKey] } : { data: { issues: finished } };
+  };
+  await ok(sinceFiled, ctx({ status: "ok", sinceFiled: [{ key: "DASH-243", changesPlan: false }] }, plain), {});
+  assert.deepEqual(calls.map((c) => c[1]), ["compact", "compact"]);
+
+  // A tracker that rejects `view` keeps its first answer, and a found ticket
+  // without fields is never called missing.
+  const noView = async (_p, name, args) => {
+    if (args.view) throw new Error("unknown argument: view");
+    return name === "getJiraIssue" ? { data: { key: args.issueIdOrKey, fields: {} } } : { data: { issues: [] } };
+  };
+  await bad(sinceFiled, ctx({ status: "ok" }, noView), {}, /^DASH-241 is in jira, but its answer has no created date/);
+  // A ticket that isn't there is still called missing.
+  await bad(sinceFiled, createContext(answer({ status: "ok" }, { item: { id: "DASH-999" } }), { tool: v2 }), {}, /^DASH-999 isn't in jira: check the id/);
+});
