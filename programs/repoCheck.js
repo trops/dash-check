@@ -46,7 +46,7 @@ function summaryOf(r) {
       suppressed: r.map.health.suppressed ? r.map.health.suppressed.problems : 0,
       overlapping: r.map.health.overlapping.count,
     },
-    baseline: r.baseline ? (r.baseline.ran ? { ran: true, passed: r.baseline.passed, flaky: r.baseline.flaky, command: r.baseline.command } : { ran: false, why: r.baseline.why }) : null,
+    baseline: r.baseline ? (r.baseline.ran ? { ran: true, passed: r.baseline.passed, flaky: r.baseline.flaky, command: r.baseline.command } : { ran: false, why: r.baseline.why, ...(r.baseline.missing ? { missing: r.baseline.missing } : {}), ...(r.baseline.install ? { install: r.baseline.install } : {}) }) : null,
     fingerprint: r.fingerprint,
   };
 }
@@ -61,7 +61,7 @@ module.exports = defineProgram({
   handsOn:
     "Everything it was handed, plus what each repo supports: its level (no tests, tests, tests and lint, screenshots), how to run its tests and one test file, and its health. The Coder writes tests the repo's way from this.",
   stopsWhen:
-    "The ticket's repo has no tests, its tests were removed since the last check, or they already fail on the main branch. The job stops before any AI runs, and says which repo, what changed, and that Dash can open a PR adding tests.",
+    "The ticket's repo has no tests, its tests were removed since the last check, they already fail on the main branch, or they can't run here (a tool Dash can't find, or its dependencies won't install). The job stops before any AI runs, and says which repo, what changed, and that Dash can open a PR adding tests.",
   params: {
     root: { type: "path", label: "Repos folder", default: "{workRoot}/_repos", description: "The folder holding Dash's copy of each repo, one folder per repo" },
     baseline: {
@@ -101,7 +101,7 @@ module.exports = defineProgram({
       repos[name] = { ...summaryOf(r), changes: r.changes };
       const s = repos[name];
       io.say(
-        `${name}: level ${s.level} (${LEVEL_WORDS[s.level]})${s.baseline && s.baseline.ran ? `; its tests ${s.baseline.passed ? "pass" : "FAIL"} on the main branch` : ""}${r.cached ? "; unchanged since the last check" : ""}.`,
+        `${name}: level ${s.level} (${LEVEL_WORDS[s.level]})${s.baseline ? (s.baseline.ran ? `; its tests ${s.baseline.passed ? "pass" : "FAIL"} on the main branch` : `; ${s.baseline.why}`) : ""}${r.cached ? "; unchanged since the last check" : ""}.`,
       );
       for (const d of r.changes.dropped) io.say(`  Since the last check, ${d}.`);
       for (const u of r.changes.rose) io.say(`  Since the last check, ${u}.`);
@@ -112,6 +112,9 @@ module.exports = defineProgram({
       const why = s.why.length ? ` (${s.why.join("; ")})` : "";
       if (stopOnDrop && s.changes.dropped.length) {
         return { stop: `${picked} can't be checked the way it could before: ${s.changes.dropped.join("; ")}. Fix that in the repo, or let Dash open a PR that adds tests, then run the job again.` };
+      }
+      if (s.baseline && !s.baseline.ran && (s.baseline.missing || s.baseline.install)) {
+        return { stop: `${picked}'s tests couldn't run: ${s.baseline.why}. Fix that on this computer, then run the job again.` };
       }
       if (s.baseline && s.baseline.ran && !s.baseline.passed) {
         return { stop: `${picked}'s tests already fail on the main branch (${s.baseline.command}), so a fix couldn't be judged. Fix the main branch first, then run the job again.` };

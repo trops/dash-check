@@ -6,7 +6,7 @@
     "does": "Looks at each of the team's repos: which test tool it uses and how to run one test file, its lint and build scripts, and its UI tooling. It runs the ticket's repo's tests once on the main branch and reuses that result until the repo changes. It compares everything with the last check.",
     "needs": "Dash's copies of the team's repos (one folder each, under the repos folder). The ticket's repo when the bot before names one.",
     "handsOn": "Everything it was handed, plus what each repo supports: its level (no tests, tests, tests and lint, screenshots), how to run its tests and one test file, and its health. The Coder writes tests the repo's way from this.",
-    "stopsWhen": "The ticket's repo has no tests, its tests were removed since the last check, or they already fail on the main branch. The job stops before any AI runs, and says which repo, what changed, and that Dash can open a PR adding tests.",
+    "stopsWhen": "The ticket's repo has no tests, its tests were removed since the last check, they already fail on the main branch, or they can't run here (a tool Dash can't find, or its dependencies won't install). The job stops before any AI runs, and says which repo, what changed, and that Dash can open a PR adding tests.",
     "params": {
       "root": {
         "type": "path",

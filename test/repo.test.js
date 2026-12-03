@@ -200,3 +200,77 @@ test("dash-check repo prints the level, and --json gives the profile and a slice
   assert.equal(parsed.profile.capability.level, 1);
   assert.deepEqual(parsed.slice.files[0].tests, ["src/a.test.js"]);
 });
+
+// A context whose commands are recorded and answered by `answer`, for the
+// baseline's install and test runs.
+function recordingCtx(dir, answer) {
+  const ctx = ctxIn(dir);
+  const ran = [];
+  ctx.run = async (cmd) => {
+    ran.push(cmd);
+    return { stdout: "", stderr: "", timedOut: false, ...answer(cmd) };
+  };
+  return { ctx, ran };
+}
+
+test("the baseline installs the dependencies first when a fresh copy has none", async () => {
+  const r = makeRepo({
+    "package.json": pkg({ scripts: { test: "node --test" }, devDependencies: { jest: "^29.0.0" } }),
+    "package-lock.json": "{}\n",
+    "src/a.js": "module.exports = { a: 1 };\n",
+    "src/a.test.js": 'require("node:test")("a", () => {});\n',
+  });
+  const { ctx, ran } = recordingCtx(r.dir, () => ({ code: 0 }));
+  const out = await repo.baselineOf(ctx, (await repo.repoCheck(ctxIn(r.dir))).profile);
+  assert.deepEqual(ran, ["npm ci", "npm test"]);
+  assert.equal(out.ran, true);
+  assert.equal(out.installed, "npm ci");
+  fs.mkdirSync(path.join(r.dir, "node_modules"));
+  const again = recordingCtx(r.dir, () => ({ code: 0 }));
+  await repo.baselineOf(again.ctx, (await repo.repoCheck(ctxIn(r.dir))).profile);
+  assert.deepEqual(again.ran, ["npm test"], "installed already: no install");
+  fs.rmdirSync(path.join(r.dir, "node_modules"));
+  fs.rmSync(path.join(r.dir, "package-lock.json"));
+  const noLock = recordingCtx(r.dir, () => ({ code: 0 }));
+  await repo.baselineOf(noLock.ctx, (await repo.repoCheck(ctxIn(r.dir))).profile);
+  assert.deepEqual(noLock.ran, ["npm test"], "no lockfile: an install would write one, so none");
+});
+
+test("a tool the shell can't find is 'couldn't run', never 'the tests fail'", async () => {
+  const r = makeRepo({ "package.json": pkg({ scripts: { test: "node --test" } }), "src/a.test.js": "x\n" });
+  const profile = (await repo.repoCheck(ctxIn(r.dir))).profile;
+  const { ctx } = recordingCtx(r.dir, () => ({ code: 127, stderr: "/bin/sh: npm: command not found" }));
+  const out = await repo.baselineOf(ctx, profile);
+  assert.equal(out.ran, false);
+  assert.equal(out.missing, "npm");
+  assert.match(out.why, /`npm` isn't installed where Dash can find it/);
+  const node = recordingCtx(r.dir, () => ({ code: 127, stderr: "env: node: No such file or directory" }));
+  assert.equal((await repo.baselineOf(node.ctx, profile)).missing, "node");
+  // A real run, really: a missing command exits 127.
+  const real = await repo.baselineOf(ctxIn(r.dir), profile, { command: "dash-check-no-such-tool-xyz test" });
+  assert.equal(real.ran, false);
+  assert.equal(real.missing, "dash-check-no-such-tool-xyz");
+});
+
+test("an install that fails is 'couldn't run', with its output", async () => {
+  const r = makeRepo({
+    "package.json": pkg({ scripts: { test: "node --test" }, dependencies: { left: "1.0.0" } }),
+    "yarn.lock": "\n",
+    "src/a.test.js": "x\n",
+  });
+  const { ctx, ran } = recordingCtx(r.dir, (cmd) => (cmd.startsWith("yarn") ? { code: 1, stderr: "error 404 left" } : { code: 0 }));
+  const out = await repo.baselineOf(ctx, (await repo.repoCheck(ctxIn(r.dir))).profile);
+  assert.deepEqual(ran, ["yarn install --frozen-lockfile"]);
+  assert.equal(out.ran, false);
+  assert.equal(out.install, "yarn install --frozen-lockfile");
+  assert.match(out.tail, /404 left/);
+});
+
+test("a cached baseline that couldn't run (an old 'npm: command not found') runs again", () => {
+  assert.equal(repo.baselineReusable({ ran: true, passed: false, first: { code: 127, tail: "/bin/sh: npm: command not found" } }), false);
+  assert.equal(repo.baselineReusable({ ran: false, why: "x", missing: "npm" }), false);
+  assert.equal(repo.baselineReusable({ ran: true, passed: false, first: { code: 1 } }), true);
+  assert.equal(repo.baselineReusable({ ran: true, passed: true, first: { code: 0 } }), true);
+  assert.equal(repo.baselineReusable({ ran: false, why: "the repo has no test script Dash can run" }), true);
+  assert.equal(repo.baselineReusable(null), false);
+});

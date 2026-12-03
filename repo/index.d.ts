@@ -36,7 +36,7 @@ export interface SliceFile {
   siblings: { role: string; folder: string; current: string | null; others: { file: string; exports: string[]; importedBy: number; commits: number }[] } | null;
 }
 export interface Slice { files: SliceFile[]; definedBy: Record<string, string[]> }
-export interface Baseline { ran: boolean; why?: string; command?: string; passed?: boolean; flaky?: boolean; first?: object; second?: object | null }
+export interface Baseline { ran: boolean; why?: string; missing?: string; install?: string; installed?: string; tail?: string; command?: string; passed?: boolean; flaky?: boolean; first?: object; second?: object | null }
 export interface Changes { first: boolean; dropped: string[]; rose: string[] }
 export interface RepoCheck { fingerprint: string; profile: Profile; map: RepoMap; baseline: Baseline | null; cached: boolean; changes: Changes }
 
@@ -47,6 +47,7 @@ export function sliceFor(map: RepoMap, opts?: { files?: string[]; names?: string
 export function renderSlice(slice: Slice): string;
 export function runOneFor(profile: Profile, file: string, text?: string): string | null;
 export function fingerprintOf(ctx: Context, files: string[]): Promise<string>;
+export function baselineReusable(baseline: Baseline | null | undefined): boolean;
 export function baselineOf(ctx: Context, profile: Profile, opts?: { command?: string; timeoutSec?: number; twice?: boolean }): Promise<Baseline>;
 export function compare(prev: object | null, profile: Profile, baseline: Baseline | null): Changes;
 export function exportsOf(text: string): string[];
