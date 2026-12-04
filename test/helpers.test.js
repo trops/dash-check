@@ -590,7 +590,11 @@ test("git.sourceHasTests: paired by name, or any test", async () => {
   repo.commit({ "src/a.js": "a2\n", "src/a.test.js": "t\n", "src/c.jsx": "c\n", "test/c.test.js": "t\n", "src/index.js": "i\n", "README.md": "r\n" });
   await bad(sourceHasTests, at(repo), {}, /^Changed source with no changed test next to it: add or update its test.*: src\/index\.js$/);
   const r = await ok(sourceHasTests, at(repo), { exempt: "**/index.js" });
-  assert.deepEqual(r.notes, ["2 source files, each with its test"]);
+  assert.deepEqual(r.notes, ["2 source files, each with its test; exempt, so not checked: src/index.js"]);
+  const onlyExempt = nodeRepo();
+  onlyExempt.commit({ "src/index.js": "i2\n" });
+  const e = await ok(sourceHasTests, at(onlyExempt), { exempt: "**/index.js", mode: "any" });
+  assert.deepEqual(e.notes, ["No source to check changed since origin/main; exempt, so not checked: src/index.js"]);
   repo.commit({ "src/b.js": "b2\n" });
   await bad(sourceHasTests, at(repo), { exempt: "**/index.js" }, /: src\/b\.js$/);
   await ok(sourceHasTests, at(repo), { mode: "any" });
