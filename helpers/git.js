@@ -339,15 +339,19 @@ const sourceHasTests = defineHelper({
     const ref = await baseRef(ctx, base);
     const changed = [];
     for (const f of await ctx.git.changedFiles(ref)) if (await ctx.fs.exists(f)) changed.push(f);
-    const srcs = changed.filter((f) => matchGlob(sources, f) && !(exempt.length && matchGlob(exempt, f)));
+    const all = changed.filter((f) => matchGlob(sources, f));
+    const exempted = exempt.length ? all.filter((f) => matchGlob(exempt, f)) : [];
+    const srcs = all.filter((f) => !exempted.includes(f));
+    // An exempt source still changed: say so, so a pass isn't read as "nothing changed".
+    const besides = exempted.length ? `; exempt, so not checked: ${listOf(exempted)}` : "";
     if (!srcs.length) {
-      note(`No source file changed since ${ref}`);
+      note(exempted.length ? `No source to check changed since ${ref}${besides}` : `No source file changed since ${ref}`);
       return;
     }
     const changedTests = changed.filter((f) => matchGlob(tests, f));
     if (mode === "any") {
       if (!changedTests.length) fail("Source changed but no test did: add or update a test", { at: listOf(srcs), received: srcs });
-      else note(`${srcs.length} source file${srcs.length === 1 ? "" : "s"} and ${changedTests.length} test${changedTests.length === 1 ? "" : "s"} changed`);
+      else note(`${srcs.length} source file${srcs.length === 1 ? "" : "s"} and ${changedTests.length} test${changedTests.length === 1 ? "" : "s"} changed${besides}`);
       return;
     }
     const others = changed.filter((f) => !srcs.includes(f));
@@ -357,7 +361,7 @@ const sourceHasTests = defineHelper({
     });
     if (missing.length) {
       fail(`Changed source with no changed test next to it: add or update ${missing.length === 1 ? "its test" : "their tests"} (${testPattern[0] || "a test"})`, { at: listOf(missing), received: missing });
-    } else note(`${srcs.length} source file${srcs.length === 1 ? "" : "s"}, each with its test`);
+    } else note(`${srcs.length} source file${srcs.length === 1 ? "" : "s"}, each with its test${besides}`);
   },
 });
 
