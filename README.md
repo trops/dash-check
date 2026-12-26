@@ -64,8 +64,8 @@ A check gets an **input**: Dash's check input, or a sample file. The input is JS
 ```json
 {
   "input": { "answer": "Done.\n\n```json\n{ \"files\": [\"src/index.js\"] }\n```" },
-  "item": { "id": "DASH-97", "title": "Title-case board names" },
-  "workspace": { "dir": ".", "branch": "feat/DASH-97-titlecase" },
+  "item": { "id": "PROJ-97", "title": "Title-case board names" },
+  "workspace": { "dir": ".", "branch": "feat/PROJ-97-titlecase" },
   "row": { "repo": { "baseBranch": "main" } },
   "settings": { "mergeWhenGreen": true }
 }
@@ -107,7 +107,9 @@ dash-check has three layers. Each is built only from the one below it, so anythi
 | Text and numbers | `toMatch(regex or string)`, `toBeGreaterThan(n)`, `toBeLessThan(n)` |
 | Modifiers | `.not`, `.resolves`, `.rejects` (`await expect(p).resolves.toBe(1)`) |
 
-You can also call `fail(message, { at })` to fail with a message and a location, and `note(text)` to say how a check passed.
+You can also call `fail(message, { at })` to fail with a message and a location, and `note(text)` to say how a check passed. `defineMatcher({ id, sentence, params, test })` adds a matcher of your own.
+
+**Running from code.** `runFile(file, input, { cwd })` runs a `.check.js` or `.check.json` file in this process and gives its result. The types in [`index.d.ts`](index.d.ts) list the rest of the exports.
 
 **The context (`ctx`).**
 
@@ -115,14 +117,14 @@ You can also call `fail(message, { at })` to fail with a message and a location,
 |---|---|
 | `ctx.input` | The raw check input (Dash's `$DASH_INPUT`) |
 | `ctx.answer` | The bot's whole answer |
-| `ctx.handoff` | The bot's handoff: its answer's last ```` ```json ```` block, parsed. `{}` when there's none |
+| `ctx.handoff` | The bot's handoff: its answer's last ```` ```json ```` block (or the whole answer when it's JSON), parsed. Its `status` is `ok` when the bot gave none. `{}` when there's no handoff |
 | `ctx.item`, `ctx.picks`, `ctx.row`, `ctx.settings`, `ctx.step`, `ctx.job` | Dash's job data. Each is `{}` outside Dash |
 | `ctx.workspace` | `{ dir, branch, exists(p), read(p), file(p), dirExists() }` |
 | `ctx.env` | The environment, `DASH_*` included |
 | `ctx.fs` | `exists(p)`, `read(p)`, `readJson(p)`, `list(glob)`, `dirExists(p)`, relative to the workspace |
 | `ctx.run(cmd, { timeoutSec })` | Runs a command in the workspace: `{ code, stdout, stderr, timedOut }` |
-| `ctx.git` | `branch()`, `isClean()`, `uncommitted()`, `commitsSince(ref)`, `changedFiles(ref)`, `addedLines(ref)`, `commits(ref)`, `lastCommitMessage()`, `remoteHas(branch)`, `defaultBranch()`, `fileAt(ref, path)` |
-| `ctx.github` | `pr(urlOrNumber)`, `checksFor(sha)`, `waitForChecks(sha, { timeoutSec, noChecksAfterSec })`, `compare(base, head)`, using `GH_TOKEN`. A failure says the HTTP code and what to do |
+| `ctx.git` | `branch()`, `isClean()`, `uncommitted()`, `commitsSince(ref)`, `changedFiles(ref)`, `addedLines(ref)`, `commits(ref)`, `lastCommitMessage()`, `remoteHas(branch)`, `hasRef(ref)`, `defaultBranch()`, `fileAt(ref, path)`, `trackedFiles()`, `head()`, `activity({ sinceDays })` |
+| `ctx.github` | `pr(urlOrNumber)`, `checksFor(sha)`, `waitForChecks(sha, { timeoutSec, noChecksAfterSec })`, `compare(base, head)`, using `GH_TOKEN` (or `GITHUB_TOKEN`). A failure says the HTTP code and what to do |
 | `ctx.tool(provider, name, args)` | A read-only call to one of the bot's providers (Jira, …). Only Dash can answer it, so outside Dash it fails and says so |
 | `ctx.get(path)`, `ctx.fill(text)`, `ctx.when(expr)` | Read a value by path (`"handoff.files"`), fill `"{placeholders}"`, test a `when` |
 
@@ -195,7 +197,7 @@ A handoff both pass:
 }
 ```
 
-With DASH-194 finished after DASH-195 was filed (same epic), `tracker.sinceFiled` on DASH-195 fails: "DASH-194 was finished after DASH-195 was filed: say whether it changes the plan". It passes with `"sinceFiled": [{ "key": "DASH-194", "changesPlan": true, "how": "the stat cards pass now: prove the check with a fixture story" }]`.
+With PROJ-11 finished after PROJ-12 was filed (same epic), `tracker.sinceFiled` on PROJ-12 fails: "PROJ-11 was finished after PROJ-12 was filed: say whether it changes the plan". It passes with `"sinceFiled": [{ "key": "PROJ-11", "changesPlan": true, "how": "the stat cards pass now: prove the check with a fixture story" }]`.
 
 With a question in `openDecisions` (`["Which colour?"]`), `plan.noOpenDecisions` fails: "The plan leaves decisions open: Which colour?. Don't plan: answer status ask with the question for the user." With no `searchedDone` or no `missing` entry for an item, `plan.evidenceForAcceptance` fails saying what to add.
 
@@ -208,7 +210,7 @@ Checks for a code factory, where a planning bot names the files and a coding bot
 | `git.changesMatchPlan` | A changed file isn't in the plan. A lockfile outside the plan passes only when `node.lockfileExplained` would. A Planner's `tests` entries count by the path their `test` text starts with (`"src/a.test.js: what it asserts"`) | `planKeys` (`files, newFiles, tests`), `alsoAllow`, `lockfiles` (`package-lock.json, npm-shrinkwrap.json, yarn.lock, pnpm-lock.yaml`), `pairedTests` (false: when on, a test named for a planned file may change too), `newBeside` (false: when on, a new file in a folder with a planned file may be added), `base` |
 | `git.commitsScoped` | A commit (not just the total diff) touches files outside the plan, or its message doesn't mention the item. Merge commits are skipped | the same (with `pairedTests` and `newBeside`), plus `mentions` (`{item.id}`). `planKeys: ""` or `mentions: ""` turns that half off |
 | `node.lockfileExplained` | The lockfile changed, but no dependency section (`dependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies`) of `package.json` did. Changing only the root `version` fields (a release) is fine. `yarn.lock` and `pnpm-lock.yaml` need a dependency change for any change | `lockfile` (`package-lock.json`), `manifest` (the `package.json` next to it, plus any changed `package.json` below it, for workspaces), `base` |
-| `git.sourceHasTests` | A changed source file has no changed test: its own (`paired`), or any (`any`) | `sources` (`src/**` and `lib/**` JS/TS, not tests, stories or `.d.ts`), `tests`, `testPattern` (`<dir>/<name>.{test,spec}.*`, `<dir>/__tests__/<name>.*`, `{test,tests}/**/<name>.{test,spec}.*`, `{test,tests}/**/<name>.*`), `mode` (`paired`), `exempt` |
+| `git.sourceHasTests` | A changed source file has no changed test: its own (`paired`), or any (`any`). A pass names the changed files `exempt` left out | `sources` (`src/**` and `lib/**` JS/TS, not tests, stories or `.d.ts`), `tests`, `testPattern` (`<dir>/<name>.{test,spec}.*`, `<dir>/__tests__/<name>.*`, `{test,tests}/**/<name>.{test,spec}.*`, `{test,tests}/**/<name>.*`), `mode` (`paired`), `exempt` |
 | `git.noNewMatches` | An **added** line matches a pattern. The diff-aware `files.noneMatch`: the 600 `console.log`s already there don't count, a new one does | `glob` (a list; `!glob` leaves out), `pattern`, `base` |
 | `files.maxGrowth` | A changed file is new and over `maxLines`, crosses `maxLines`, or was already over it and grew by more than `maxAdded` | `glob` (JS/TS), `maxLines` (800), `maxAdded` (50), `exempt`, `base` |
 | `git.validateLeavesTreeClean` | The tree isn't clean before validating, the command fails, or it leaves files changed (a formatter's `--write`, `npm install --save`) | `command` (`npm test`), `timeoutSec` (1800), `allowDirtyBefore` (false) |
@@ -264,7 +266,7 @@ module.exports = defineHelper({
 
 Param types are `text`, `number`, `boolean`, `select` (with `options`), `path`, `glob`, `regex` and `list`. Values are converted to the type before `run` gets them: a `list` given as `"a, b"` arrives as `["a", "b"]` (a glob's `{a,b}` stays whole: `"**/*.{js,ts}, !dist/**"` is two globs), and a `regex` arrives as a `RegExp`.
 
-Then use it from code with `helper("team.changelogUpdated")(ctx, { … })`, or from a recipe with `{ "use": "team.changelogUpdated" }`. It also shows in `dash-check --list-helpers`, and so in Dash's check composer.
+Then use it from code with `helper("team.changelogUpdated")(ctx, { … })`, or from a recipe with `{ "use": "team.changelogUpdated" }`. It also shows in `dash-check --list-helpers`.
 
 **Sharing helpers in a package:** list them in its `package.json`:
 
@@ -298,13 +300,15 @@ A recipe is a check as JSON. It holds no code, so it's safe to store on a bot, s
 - `message` replaces the step's failure text.
 - `label` renames the row.
 
+A recipe can also have a `description`, `"version": 1` and a `$schema`. Its JSON Schema is `@trops/dash-check/recipe/schema.json`.
+
 ```js
 const { validateRecipe, runRecipe, recipeToCode, explain, schema } = require("@trops/dash-check/recipe");
 
 validateRecipe(recipe);           // { valid, errors: [{ path: "steps[1].with.min", message }] }
 await runRecipe(recipe, input, { cwd, only: [0, 2] });
                                   // { pass, reason, checks, steps: [{ index, label, sentence, pass, reason, failures }] }
-recipeToCode(recipe);             // the same check as a .check.js file ("View as code")
+recipeToCode(recipe);             // the same check as a .check.js file
 explain(recipe);                  // ["Work is committed: at least 1 commit(s) past {repo.baseBranch}, …", …]
 ```
 
@@ -312,7 +316,7 @@ explain(recipe);                  // ["Work is committed: at least 1 commit(s) p
 
 ## Helper reference
 
-Every helper in `@trops/dash-check/helpers`, from `dash-check --list-helpers --json` (the same data Dash's check composer shows). In a recipe, a step is `{ "use": "<id>", "with": { …params } }`; in code, `await <group>.<name>(ctx, { …params })`. Every helper also takes `message`, which replaces its failure text.
+Every helper in `@trops/dash-check/helpers`, from `dash-check --list-helpers --json`. In a recipe, a step is `{ "use": "<id>", "with": { …params } }`; in code, `await <group>.<name>(ctx, { …params })`. Every helper also takes `message`, which replaces its failure text.
 
 - A param with no default is optional unless it says *required*.
 - A `list` takes `"a, b"` or `["a", "b"]`. A glob's `{a,b}` stays whole.
@@ -384,7 +388,7 @@ Every helper in `@trops/dash-check/helpers`, from `dash-check --list-helpers --j
 | Helper | Checks | Params (default) | Example step |
 |---|---|---|---|
 | `github.prOpen` | The handoff's PR is open on GitHub | `prKey` text (`prUrl`) | `{"use":"github.prOpen"}` |
-| `github.upToDate` | The PR has every commit of its base branch. Put it before merging when the repo requires up-to-date branches: a PR that fell behind fails with how far, so the bot updates the branch | `prKey` text (`prUrl`) | `{"use":"github.upToDate"}` |
+| `github.upToDate` | Its branch has every commit of the base branch (put it before merging). A PR that fell behind fails with how far, so the bot updates the branch | `prKey` text (`prUrl`) | `{"use":"github.upToDate"}` |
 | `github.ciPassed` | Waits, with a deadline | `prKey` text (`prUrl`); `timeoutSec` number (`1200`); `noChecksAfterSec` number (`180`); `ifNoChecks` select (`fail`): `fail` or `pass` | `{"use":"github.ciPassed","with":{"timeoutSec":1200,"ifNoChecks":"fail"}}` |
 
 ### tracker
@@ -399,21 +403,21 @@ Every helper in `@trops/dash-check/helpers`, from `dash-check --list-helpers --j
 
 | Command | What it does |
 |---|---|
-| `dash-check` | Runs every `.check.js` and `.check.json` in `.dash/checks/`, plus plain executables, the way Dash does |
+| `dash-check` | Runs every `.check.js` and `.check.json` in `.dash/checks/`, plus plain executables and check folders (a `check.json` naming the file to `run`), the way Dash does |
 | `dash-check <name> --input sample.json` | Runs one check. With no `--input`, `<name>.sample.json` next to it is used |
 | `dash-check --watch` | Reruns on every change |
-| `dash-check --ci` | Prints a Jest-like report. A missing check counts as a failure |
+| `dash-check --ci [a,b]` | Prints a Jest-like report of every check, or of these. A missing check counts as a failure |
 | `dash-check --json` | Gives the results as JSON |
 | `dash-check --list` | Lists the checks |
 | `dash-check --list-programs [--json]` | What a model-free bot can run, each with its plain-language explanation |
-| `dash-check --list-helpers [--json] [--input f]` | Every helper and matcher with its metadata (the composer's palette). With `--input`, it also lists the value paths in that sample |
+| `dash-check --list-helpers [--json] [--input f]` | Every helper and matcher with its metadata. With `--input`, it also lists the value paths in that sample |
 | `dash-check --explain <file>` | Prints a recipe as sentences, or a code file's check names |
 | `dash-check new <name> [--recipe]` | Scaffolds a check and its sample input |
 | `dash-check repo [--baseline] [--slice a.js,b.js] [--names fn] [--cache dir] [--json]` | The [Repo Check](#the-repo-check): what the repo has, what the factory may do in it, its health, and the map around some files. Exit 1 when a capability dropped since the last check (with `--cache`) |
 
-Options: `--cwd <dir>`, `--timeout <sec>` (2 minutes by default), and `--no-color`.
+Options: `--cwd <dir>`, `--timeout <sec>` (for each `.check.js` or executable; 2 minutes by default), and `--no-color`.
 
-**Exit codes:** 0 when everything passed, 1 when a check failed, and 2 for bad arguments or a missing check.
+**Exit codes:** 0 when everything passed (or there are no checks to run), 1 when a check failed, and 2 for bad arguments or a missing check. With `--ci` or `--json`, a missing check is a failure (1).
 
 A check gets the same contract as in Dash:
 
@@ -458,11 +462,11 @@ Nothing is written to the repo. Languages other than JS/TS are detected but not 
 
 ## Programs: bots that run code instead of an AI
 
-A Dash bot set to **"None: run a program"** runs one of these instead of a model (DASH-221). It gets the job it was handed: the item, the workspace, the picked rows, and the bot before's handoff, through `ctx`. It says what it's doing as it goes, and ends with a handoff for the next bot, or stops the job with one plain sentence.
+A Dash bot set to **"None — run a program instead of an AI"** runs one of these instead of a model. It gets the job it was handed: the item, the workspace, the picked rows, and the bot before's handoff, through `ctx`. It says what it's doing as it goes, and ends with a handoff for the next bot, or stops the job with one plain sentence.
 
 | Program | What it's for |
 |---|---|
-| **Repo Check** (`repo-check`) | Makes sure each repo can still be tested before any work starts. It runs the [Repo Check](#the-repo-check) on each of the team's repo copies (`{workRoot}/_repos/<repo>`). For the ticket's repo it also runs the tests (cached). It hands on everything it was handed, plus `repoCheck: { picked, repos }`. It stops the job when the ticket's repo is below the team's level, lost its tests since the last check, or already fails on the main branch |
+| **Repo Check** (`repo-check`) | Makes sure each repo can still be tested before any work starts. It runs the [Repo Check](#the-repo-check) on each of the team's repo copies (`{workRoot}/_repos/<repo>`). For the ticket's repo it also runs the tests (cached). It hands on everything it was handed, plus `repoCheck: { picked, repos }`. It stops the job when the ticket's repo is below the team's level, got worse since the last check (its tests are gone, say), already fails its tests on the main branch, or has tests that can't run here (a missing tool, a failed install) |
 
 Every program explains itself, because a user picks it from a list. `defineProgram` refuses one that is missing any of these:
 - `label`;
@@ -486,11 +490,12 @@ answerOf(r); // its lines, then the handoff as a ```json block: a bot's answer
 ## Use in Dash
 
 - **A repo check.** Commit `.dash/checks/<name>.check.js` (or `.check.json`) in a PR. A bot step `{ "kind": "repo", "name": "<name>" }` runs it from the repo's **base branch**, so a bot working on a branch can't change the check that judges it.
-- **One helper on a bot.** A step `{ "kind": "helper", "use": "git.changesMatchPlan", "with": { … }, "handoffFrom": "handed" }` runs one helper with no file. `handoffFrom: "handed"` reads the handoff the bot was handed (a Coder's check reads the Planner's plan). Bots › Checks offers the factory and plan helpers; any other helper works too. Several helpers on a bot: `{ "kind": "recipe", "recipe": { … } }`.
-- **What the check sees.** Dash passes the job's item, workspace, picked rows and settings in the input. Those are `ctx.item`, `ctx.workspace`, `ctx.row` and `ctx.settings`.
-- **The job's ledger.** `ctx.job` is everything the job's bots did so far, one entry per bot (`entries`: bot, status, summary, its whole handoff). `ctx.job.from("Triage")` is one bot's entry; `ctx.job.latest("plan")` is the newest `plan` in the job, whichever bot wrote it, so a check or program keeps working when a team renames or swaps a bot.
+- **One helper on a bot.** A step `{ "kind": "helper", "use": "git.changesMatchPlan", "with": { … }, "handoffFrom": "handed" }` runs one helper with no file. `handoffFrom: "handed"` reads the handoff the bot was handed (a Coder's check reads the Planner's plan). Dash's check editor offers the factory checks, a few plan and tracker checks, and `github.upToDate`; any other built-in helper works too. A repo's own helpers need a repo check. Several helpers on a bot: `{ "kind": "recipe", "recipe": { … } }`.
+- **What the check sees.** Dash passes the job's item, workspace, picked rows and settings in the input. Those are `ctx.item`, `ctx.workspace`, `ctx.picks`, `ctx.row` and `ctx.settings`.
+- **The job's ledger.** `ctx.job` is everything the job's bots did so far, one entry per bot (`entries`: `botId`, `botName`, `status`, `summary`, its whole `handoff`). `ctx.job.from("Triage")` is one bot's entry, by name or id; `ctx.job.latest("plan")` is the newest `plan` in the job, whichever bot wrote it, so a check or program keeps working when a team renames or swaps a bot.
 - **`ctx.tool`.** Dash answers `ctx.tool` through `DASH_TOOL_SOCKET`, a local socket that takes one JSON line `{ "id", "provider", "tool", "args" }` and answers `{ "id", "result" }` or `{ "id", "error" }`.
-- **The composer.** Dash's composer lists the palette from `dash-check --list-helpers --json`. It runs a recipe on a sample with `runRecipe` (Try it), and shows it as code with `recipeToCode` (View as code).
+- **Listing helpers.** Dash's `list_check_helpers` tool gives its bots every helper and matcher with the same metadata as `--list-helpers --json`. Given a repo's folder, it adds that repo's own helpers, read from its base branch.
+- **By hand, Dash's way.** `npx -p @trops/dash-core dash-check <name> --base` runs the base branch's copy of a check, as Dash does. Its other commands are this CLI's.
 
 ## Examples
 
@@ -510,7 +515,7 @@ answerOf(r); // its lines, then the handoff as a ```json block: a bot's answer
 | `merge-outcome` | The PR was merged only when allowed | github, settings |
 | `workspace-cleaned` | The job's folder is gone | workspace |
 | `jira-comment-from-job` | The ticket got this job's comment | tool, job |
-| `ready-for-review.check.json` | The composer mockup's recipe | git, run, fs, handoff |
+| `ready-for-review.check.json` | A recipe that mixes helpers and `expect`: committed, tests pass, no console.log, files listed | git, run, fs, handoff |
 | `plan-scope.check.json` | `git.changesMatchPlan` | git, fs, handoff |
 | `commits-scoped.check.json` | `git.commitsScoped` | git, handoff, item |
 | `lockfile-explained.check.json` | `node.lockfileExplained` | git, fs |
@@ -521,6 +526,12 @@ answerOf(r); // its lines, then the handoff as a ```json block: a bot's answer
 | `test-script-is-real.check.json` | `node.testScriptIsReal` | fs, run |
 | `new-tests-are-run.check.json` | `node.newTestsAreRun` | git, fs, settings |
 | `helpers/changelog.js` | A team's own helper | git |
+
+## Contributing and releases
+
+`npm test` runs the whole suite (`node --test`), and CI runs it on Node 18, 20 and 22. [CLAUDE.md](CLAUDE.md) covers the layout, how to add a helper and the rules.
+
+A release is a tag. Bump `version` in `package.json` in a PR to `main`, merge it, then push the tag `v<version>` on the merge commit. The publish workflow runs the tests, checks that the tag matches `package.json`, and publishes to npm.
 
 ## License
 
